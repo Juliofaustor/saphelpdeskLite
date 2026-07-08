@@ -1,0 +1,187 @@
+{
+  "name": "WF04 RAG Retrieve Guided Answer Light",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "48331664-edf6-4049-a0c1-df1389fb8510",
+      "name": "Execute Sub-workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Light demo logic only. No SAP connection, no production SLA rules, no sensitive prompts.\nreturn items.map(item => ({ json: { ...item.json, demo: true, status: item.json.status || 'ok' } }));"
+      },
+      "id": "d1470ec1-7097-4b36-afde-ea305c129243",
+      "name": "Validate And Redact Query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "25a98952-9a5b-42b9-bece-a1767914c9ff",
+      "name": "Create Query Embedding",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "retrieve-as-tool",
+        "tableName": "sap_helpdesk_light_documents"
+      },
+      "id": "dfa2c113-4b80-44a2-8c3d-cc8eebb57e35",
+      "name": "Retrieve From Supabase Demo KB",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreSupabase",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Light demo logic only. No SAP connection, no production SLA rules, no sensitive prompts.\nreturn items.map(item => ({ json: { ...item.json, demo: true, status: item.json.status || 'ok' } }));"
+      },
+      "id": "9deed0cf-1db3-4abb-9ce8-f72746065b4d",
+      "name": "Build Public RAG Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "Use the Light public prompt. Return safe JSON without sensitive data."
+      },
+      "id": "4748b25c-7ae4-4532-b48f-eae073d82d3f",
+      "name": "Generate Guided Answer Light",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "name": "reply",
+              "value": "Operación Light completada con datos ficticios.",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "85cfc49b-15ba-474a-9f79-67e125fd90f5",
+      "name": "Return Guided Answer",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Execute Sub-workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Validate And Redact Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate And Redact Query": {
+      "main": [
+        [
+          {
+            "node": "Create Query Embedding",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Query Embedding": {
+      "main": [
+        [
+          {
+            "node": "Retrieve From Supabase Demo KB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve From Supabase Demo KB": {
+      "main": [
+        [
+          {
+            "node": "Build Public RAG Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Public RAG Context": {
+      "main": [
+        [
+          {
+            "node": "Generate Guided Answer Light",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Guided Answer Light": {
+      "main": [
+        [
+          {
+            "node": "Return Guided Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {},
+  "versionId": "__PUBLIC_DEMO_VERSION__",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "description": "MVP SAP HelpDesk IA Light — Community Demo. Sanitized public workflow with placeholders only."
+  },
+  "tags": [
+    {
+      "name": "sap-helpdesk-ia-light"
+    }
+  ]
+}

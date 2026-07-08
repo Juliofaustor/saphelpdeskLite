@@ -1,0 +1,11 @@
+flowchart LR
+  TG[Telegram Bot] --> WF00[WF00 Gateway]
+  WF00 --> WF02[WF02 Incident Orchestrator]
+  WF00 --> WF03[WF03 Evidence Storage]
+  WF00 --> WF04[WF04 RAG Retrieve]
+  WF02 --> GS[(Google Sheets Tickets)]
+  WF03 --> GD[(Private Google Drive Evidence)]
+  WF04 --> SB[(Supabase Vector Store)]
+  WF04 --> OAI[OpenAI]
+  WF07[WF07 SLA Monitor] --> GS
+  WF12[WF12 Health Check] --> GS

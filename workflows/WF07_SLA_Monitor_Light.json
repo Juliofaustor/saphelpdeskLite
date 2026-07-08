@@ -1,0 +1,165 @@
+{
+  "name": "WF07 SLA Monitor Light",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "c94d8812-69fe-42d3-a941-30fdf8c7fc40",
+      "name": "Schedule Trigger Every 30 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": "__GOOGLE_SHEET_ID__",
+        "sheetName": "Tickets",
+        "operation": "appendOrUpdate",
+        "columns": {
+          "mappingMode": "autoMapInputData"
+        }
+      },
+      "id": "846d5b34-27a7-45c7-9c8f-f34279fddd23",
+      "name": "Read Open Tickets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Light demo logic only. No SAP connection, no production SLA rules, no sensitive prompts.\nreturn items.map(item => ({ json: { ...item.json, demo: true, status: item.json.status || 'ok' } }));"
+      },
+      "id": "c9c2e86d-49d3-4846-8519-498b576330dc",
+      "name": "Calculate SLA Light Progress",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "015d5c90-a468-477e-a96e-4073ca02e2b0",
+      "name": "Has Threshold Alert",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": "__GOOGLE_SHEET_ID__",
+        "sheetName": "Tickets",
+        "operation": "appendOrUpdate",
+        "columns": {
+          "mappingMode": "autoMapInputData"
+        }
+      },
+      "id": "c6b5883e-b4ac-41dc-a1c9-9e5615166b4a",
+      "name": "Append SLA_Alerts Row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 1,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "__ADMIN_TELEGRAM_CHAT_ID__",
+        "text": "SAP HelpDesk IA Light notification"
+      },
+      "id": "6b80512b-de45-4232-b88a-6a0f160604b2",
+      "name": "Notify Admin Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger Every 30 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Read Open Tickets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Open Tickets": {
+      "main": [
+        [
+          {
+            "node": "Calculate SLA Light Progress",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate SLA Light Progress": {
+      "main": [
+        [
+          {
+            "node": "Has Threshold Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Threshold Alert": {
+      "main": [
+        [
+          {
+            "node": "Append SLA_Alerts Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append SLA_Alerts Row": {
+      "main": [
+        [
+          {
+            "node": "Notify Admin Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {},
+  "versionId": "__PUBLIC_DEMO_VERSION__",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "description": "MVP SAP HelpDesk IA Light — Community Demo. Sanitized public workflow with placeholders only."
+  },
+  "tags": [
+    {
+      "name": "sap-helpdesk-ia-light"
+    }
+  ]
+}

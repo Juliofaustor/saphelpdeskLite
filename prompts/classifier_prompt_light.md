@@ -1,0 +1,1 @@
+Clasifica una incidencia SAP demo usando solo la descripción del usuario. Devuelve JSON con: module, impact, priority, classification, recommended_support_level, ai_summary. No inventes datos personales ni uses lógica productiva sensible.

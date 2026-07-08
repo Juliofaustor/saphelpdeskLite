@@ -1,0 +1,195 @@
+{
+  "name": "WF03 Evidence Storage Light",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "a9591771-22ea-4714-b37e-90883b57c300",
+      "name": "Execute Sub-workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Light demo logic only. No SAP connection, no production SLA rules, no sensitive prompts.\nreturn items.map(item => ({ json: { ...item.json, demo: true, status: item.json.status || 'ok' } }));"
+      },
+      "id": "71f3ddf8-1d06-405f-a80b-d15393b271e8",
+      "name": "Validate Evidence Metadata",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "__ADMIN_TELEGRAM_CHAT_ID__",
+        "text": "SAP HelpDesk IA Light notification"
+      },
+      "id": "21c08e4c-9556-4b08-8ceb-976a486b56f5",
+      "name": "Download Telegram File",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "queryString": "'__GOOGLE_DRIVE_KB_FOLDER_ID__' in parents"
+      },
+      "id": "146f6840-8343-4f8b-9139-ba690ac9fe7d",
+      "name": "Upload Evidence To Private Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Light demo logic only. No SAP connection, no production SLA rules, no sensitive prompts.\nreturn items.map(item => ({ json: { ...item.json, demo: true, status: item.json.status || 'ok' } }));"
+      },
+      "id": "14de0cff-9f14-49ed-a1b3-9d4fde1fc503",
+      "name": "Prepare Evidence_Log Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": "__GOOGLE_SHEET_ID__",
+        "sheetName": "Tickets",
+        "operation": "appendOrUpdate",
+        "columns": {
+          "mappingMode": "autoMapInputData"
+        }
+      },
+      "id": "c0d8143d-6f99-4fa5-96ae-19e1b0bdb01a",
+      "name": "Append Evidence_Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "name": "reply",
+              "value": "Operación Light completada con datos ficticios.",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "c1605a94-8602-48a3-bd93-394e32b22ace",
+      "name": "Return Evidence Receipt",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Execute Sub-workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Validate Evidence Metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Evidence Metadata": {
+      "main": [
+        [
+          {
+            "node": "Download Telegram File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Telegram File": {
+      "main": [
+        [
+          {
+            "node": "Upload Evidence To Private Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload Evidence To Private Drive": {
+      "main": [
+        [
+          {
+            "node": "Prepare Evidence_Log Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Evidence_Log Row": {
+      "main": [
+        [
+          {
+            "node": "Append Evidence_Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Evidence_Log": {
+      "main": [
+        [
+          {
+            "node": "Return Evidence Receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {},
+  "versionId": "__PUBLIC_DEMO_VERSION__",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "description": "MVP SAP HelpDesk IA Light — Community Demo. Sanitized public workflow with placeholders only."
+  },
+  "tags": [
+    {
+      "name": "sap-helpdesk-ia-light"
+    }
+  ]
+}

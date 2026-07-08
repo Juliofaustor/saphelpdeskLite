@@ -1,0 +1,218 @@
+{
+  "name": "WF02 Incident Orchestrator Light",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "68338a3c-d8b1-4077-a2bd-6d86df6a57b3",
+      "name": "Execute Sub-workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Light demo logic only. No SAP connection, no production SLA rules, no sensitive prompts.\nreturn items.map(item => ({ json: { ...item.json, demo: true, status: item.json.status || 'ok' } }));"
+      },
+      "id": "22f788d6-0ee4-457f-a3de-b3fd2a81d0f6",
+      "name": "Normalize Guided Incident Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "Use the Light public prompt. Return safe JSON without sensitive data."
+      },
+      "id": "e592aa04-7e51-4ce8-b781-2593e01ade5b",
+      "name": "Classify With OpenAI Light Prompt",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Light demo logic only. No SAP connection, no production SLA rules, no sensitive prompts.\nreturn items.map(item => ({ json: { ...item.json, demo: true, status: item.json.status || 'ok' } }));"
+      },
+      "id": "64a53fe0-909a-406a-a28e-f3676ceaaf93",
+      "name": "Build RAG Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": "__WF04_WORKFLOW_ID__",
+        "options": {}
+      },
+      "id": "98c5c643-1d39-4d82-9c33-7e865ad7330c",
+      "name": "Call WF04 RAG Guided Answer",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Light demo logic only. No SAP connection, no production SLA rules, no sensitive prompts.\nreturn items.map(item => ({ json: { ...item.json, demo: true, status: item.json.status || 'ok' } }));"
+      },
+      "id": "7bdda006-c5b5-4ed5-859f-eb8d8bb6cf5a",
+      "name": "Prepare Ticket Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": "__GOOGLE_SHEET_ID__",
+        "sheetName": "Tickets",
+        "operation": "appendOrUpdate",
+        "columns": {
+          "mappingMode": "autoMapInputData"
+        }
+      },
+      "id": "c7ff2126-3f1f-4e60-8baa-d765df52190c",
+      "name": "Append Ticket To Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "name": "reply",
+              "value": "Operación Light completada con datos ficticios.",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "a663fb00-315f-4554-8654-ed5fc39bbabf",
+      "name": "Return Telegram Confirmation",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Execute Sub-workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Normalize Guided Incident Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Guided Incident Input": {
+      "main": [
+        [
+          {
+            "node": "Classify With OpenAI Light Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify With OpenAI Light Prompt": {
+      "main": [
+        [
+          {
+            "node": "Build RAG Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build RAG Request": {
+      "main": [
+        [
+          {
+            "node": "Call WF04 RAG Guided Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call WF04 RAG Guided Answer": {
+      "main": [
+        [
+          {
+            "node": "Prepare Ticket Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Ticket Row": {
+      "main": [
+        [
+          {
+            "node": "Append Ticket To Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Ticket To Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Return Telegram Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {},
+  "versionId": "__PUBLIC_DEMO_VERSION__",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "description": "MVP SAP HelpDesk IA Light — Community Demo. Sanitized public workflow with placeholders only."
+  },
+  "tags": [
+    {
+      "name": "sap-helpdesk-ia-light"
+    }
+  ]
+}
