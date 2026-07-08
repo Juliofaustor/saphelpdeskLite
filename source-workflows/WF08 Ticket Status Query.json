@@ -1,0 +1,736 @@
+{
+  "name": "WF08 Ticket Status Query",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "83a24130-08a7-4276-a9d7-fa464934106d",
+      "name": "Execute Sub-workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -960,
+        288
+      ],
+      "notes": "Single entrypoint. Accept all data from WF00."
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Validate and Normalize Status Query Input\n *\n * Supports:\n * - get_status: query a specific ticket.\n * - list_open: list the requester's open tickets.\n * - attach_evidence: validate a ticket before asking for a private evidence upload.\n *\n * Security:\n * - Rejects binary content. WF08 never stores evidence.\n * - Preserves only trusted view-all permission flags passed by the gateway.\n */\nconst input =\n  $input.first()?.json ?? {};\n\nconst binary =\n  $input.first()?.binary ?? {};\n\nconst hasBinary =\n  binary &&\n  Object.keys(binary).length > 0;\n\nconst asText = (value) =>\n  String(value ?? '').trim();\n\nconst telegramChatId =\n  asText(\n    input.telegram_chat_id ??\n    input.chat_id ??\n    ''\n  );\n\nconst telegramUserId =\n  asText(\n    input.telegram_user_id ??\n    input.requester_telegram_user_id ??\n    ''\n  );\n\nconst telegramUpdateId =\n  asText(\n    input.telegram_update_id ??\n    input.update_id ??\n    ''\n  );\n\nconst callbackData =\n  asText(\n    input.callback_data ??\n    input.selected_action ??\n    input.action ??\n    ''\n  );\n\nconst command =\n  asText(\n    input.command ??\n    ''\n  ).toLowerCase();\n\nconst messageText =\n  asText(\n    input.telegram_text ??\n    input.message_text ??\n    input.text ??\n    ''\n  );\n\nconst pendingAction =\n  asText(\n    input.pending_action ??\n    input.pending_status ??\n    ''\n  );\n\nconst candidateText = [\n  input.ticket_id,\n  input.selected_ticket_id,\n  input.filters?.ticket_id,\n  callbackData,\n  messageText,\n].filter(Boolean).join(' ');\n\n/**\n * Compatible with:\n * - deterministic IDs such as INC-2026-4A3F21C8\n * - legacy numeric IDs such as INC-2026-000125\n */\nconst match =\n  candidateText.match(\n    /\\bINC-\\d{4}-[A-Z0-9]{6,16}\\b/i\n  );\n\nconst ticketId =\n  asText(\n    input.ticket_id ??\n    input.selected_ticket_id ??\n    input.filters?.ticket_id ??\n    match?.[0] ??\n    ''\n  ).toUpperCase();\n\nconst canViewAllTickets =\n  input.permissions?.can_view_all_tickets === true ||\n  input.requester_can_view_all === true ||\n  input.can_view_all_tickets === true;\n\nlet queryMode =\n  'get_status';\n\nif (\n  callbackData === 'action:my_open_tickets' ||\n  callbackData === 'my_open_tickets' ||\n  command === '/mis_tickets' ||\n  command === '/tickets_abiertos'\n) {\n  queryMode =\n    'list_open';\n}\n\nelse if (\n  callbackData === 'action:attach_evidence' ||\n  callbackData === 'attach_evidence' ||\n  pendingAction === 'AWAITING_TICKET_ID_FOR_EVIDENCE' ||\n  command === '/adjuntar'\n) {\n  queryMode =\n    'attach_evidence';\n}\n\nelse {\n  queryMode =\n    'get_status';\n}\n\nconst correlationId =\n  asText(\n    input.correlation_id ??\n    (\n      telegramUpdateId\n        ? `TG-${telegramUpdateId}`\n        : `WF08-${telegramChatId || 'NOCHAT'}-${telegramUserId || 'NOUSER'}`\n    )\n  );\n\nconst errors =\n  [];\n\nif (hasBinary) {\n  errors.push(\n    'WF08 does not accept binary evidence. Route evidence upload through the private evidence workflow.'\n  );\n}\n\nif (!telegramUserId) {\n  errors.push(\n    'telegram_user_id is required for authorization.'\n  );\n}\n\nif (!telegramChatId) {\n  errors.push(\n    'telegram_chat_id is required to return a Telegram response.'\n  );\n}\n\nreturn [\n  {\n    json: {\n      ...input,\n\n      validation_ok:\n        errors.length === 0,\n\n      errors,\n\n      correlation_id:\n        correlationId,\n\n      telegram_chat_id:\n        telegramChatId,\n\n      telegram_user_id:\n        telegramUserId,\n\n      telegram_update_id:\n        telegramUpdateId,\n\n      telegram_text:\n        messageText,\n\n      callback_data:\n        callbackData,\n\n      command,\n\n      pending_action:\n        pendingAction,\n\n      query_mode:\n        queryMode,\n\n      ticket_id:\n        ticketId,\n\n      missing_ticket_id:\n        queryMode !== 'list_open' &&\n        !ticketId,\n\n      requester_telegram_user_id:\n        telegramUserId,\n\n      requester_can_view_all:\n        canViewAllTickets,\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n    },\n  },\n];"
+      },
+      "id": "ad497cb8-fff7-44ed-a04a-488706cf4f30",
+      "name": "Validate and Normalize Status Query Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -720,
+        288
+      ],
+      "notes": "Normalizes get_status, list_open and attach_evidence requests. Rejects binary input."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.validation_ok }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "33b0248e-3607-4dd9-b22a-73951f280a8e",
+      "name": "Input Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        -480,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Return Validation Error\n */\nconst input =\n  $input.first()?.json ?? {};\n\nconst message =\n  'No pude procesar la consulta de tickets. ' +\n  (input.errors ?? []).join(' ');\n\nreturn [\n  {\n    json: {\n      ...input,\n\n      ok:\n        false,\n\n      success:\n        false,\n\n      status:\n        'validation_failed',\n\n      response_text:\n        message,\n\n      telegram_message:\n        message,\n\n      requires_follow_up:\n        false,\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n    },\n  },\n];"
+      },
+      "id": "39633182-764e-4297-8d8d-baf0c1d3e470",
+      "name": "Return Validation Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -240,
+        528
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.query_mode === 'list_open' }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "3e33d59e-1f37-4cb8-b52e-897757ca3b17",
+      "name": "List Open Tickets?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        -240,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Build WF06 List Open Request\n */\nconst input =\n  $input.first()?.json ?? {};\n\nreturn [\n  {\n    json: {\n      operation:\n        'list_open',\n\n      provider:\n        'google_sheets',\n\n      correlation_id:\n        input.correlation_id,\n\n      filters:\n        {\n          telegram_user_id:\n            input.requester_telegram_user_id,\n\n          module:\n            input.module ??\n            '',\n        },\n\n      requester_telegram_user_id:\n        input.requester_telegram_user_id,\n\n      requester_can_view_all:\n        input.requester_can_view_all === true,\n\n      telegram_chat_id:\n        input.telegram_chat_id,\n\n      query_context:\n        input,\n    },\n  },\n];"
+      },
+      "id": "e3d31954-64b1-499a-a814-65283d508944",
+      "name": "Build WF06 List Open Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Build List Open Tickets Response\n *\n * Defense in depth:\n * - excludes terminal statuses;\n * - applies requester scope again even if WF06 already filtered;\n * - limits the Telegram response to 10 tickets.\n */\nconst request =\n  $('Build WF06 List Open Request').first()?.json ?? {};\n\nconst outputs =\n  $input.all().map(\n    (item) => item.json ?? {}\n  );\n\nconst first =\n  outputs[0] ?? {};\n\nconst adapterSuccess =\n  first.success !== false;\n\nconst rawTickets =\n  Array.isArray(first.tickets)\n    ? first.tickets\n    : (\n        Array.isArray(first.data?.tickets)\n          ? first.data.tickets\n          : outputs\n              .map(\n                (row) => row.ticket ?? row\n              )\n              .filter(\n                (row) => row && row.ticket_id\n              )\n      );\n\nconst requester =\n  String(\n    request.requester_telegram_user_id ??\n    ''\n  ).trim();\n\nconst canViewAll =\n  request.requester_can_view_all === true;\n\nconst closed =\n  new Set(\n    [\n      'RESOLVED',\n      'CLOSED',\n      'CANCELLED',\n    ]\n  );\n\nconst scoped =\n  rawTickets\n    .filter(\n      (ticket) =>\n        !closed.has(\n          String(ticket.status ?? '').toUpperCase()\n        )\n    )\n    .filter(\n      (ticket) =>\n        canViewAll ||\n        (\n          requester &&\n          String(ticket.telegram_user_id ?? '').trim() === requester\n        )\n    )\n    .sort(\n      (a, b) =>\n        String(b.updated_at ?? b.created_at ?? '')\n          .localeCompare(\n            String(a.updated_at ?? a.created_at ?? '')\n          )\n    );\n\nlet message;\n\nif (!adapterSuccess) {\n  message =\n    'No fue posible consultar tus tickets abiertos en este momento. Inténtalo nuevamente o solicita apoyo al equipo de soporte.';\n}\n\nelse if (scoped.length === 0) {\n  message =\n    'No tienes tickets abiertos registrados.';\n}\n\nelse {\n  const visible =\n    scoped.slice(0, 10);\n\n  const lines =\n    [\n      `Tickets abiertos: ${scoped.length}`,\n      '',\n      ...visible.map(\n        (ticket) =>\n          `• ${ticket.ticket_id} | ${ticket.status || 'sin estado'} | ${ticket.module || 'sin módulo'} | ${ticket.priority || 'sin prioridad'}`\n      ),\n    ];\n\n  if (scoped.length > visible.length) {\n    lines.push(\n      '',\n      `Se muestran ${visible.length} de ${scoped.length} tickets.`\n    );\n  }\n\n  message =\n    lines.join('\\n');\n}\n\nreturn [\n  {\n    json: {\n      ...request.query_context,\n\n      ok:\n        adapterSuccess,\n\n      success:\n        adapterSuccess,\n\n      status:\n        adapterSuccess\n          ? 'open_tickets_ready'\n          : 'ticketing_adapter_failed',\n\n      tickets:\n        scoped,\n\n      ticket_count:\n        scoped.length,\n\n      response_text:\n        message,\n\n      telegram_message:\n        message,\n\n      requires_follow_up:\n        false,\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n\n      manual_test_status:\n        'not_proven_until_n8n_dev_execution',\n    },\n  },\n];"
+      },
+      "id": "43ca5952-f6ff-4e57-af77-c9b308ce22df",
+      "name": "Build Open Tickets Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        688,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.missing_ticket_id }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "eabfb6e5-fd32-493a-a9be-75f52336081f",
+      "name": "Ticket ID Missing?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        0,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Build Ticket ID Follow-up Prompt\n */\nconst input =\n  $input.first()?.json ?? {};\n\nconst attachEvidence =\n  input.query_mode === 'attach_evidence';\n\nconst message =\n  attachEvidence\n    ? 'Indica el número del ticket al que deseas adjuntar evidencia. Formato esperado: INC-AAAA-CÓDIGO.'\n    : 'Indica el número del ticket que deseas consultar. Formato esperado: INC-AAAA-CÓDIGO.';\n\nreturn [\n  {\n    json: {\n      ...input,\n\n      ok:\n        false,\n\n      success:\n        false,\n\n      status:\n        'ticket_id_required',\n\n      response_text:\n        message,\n\n      telegram_message:\n        message,\n\n      requires_follow_up:\n        true,\n\n      pending_action:\n        attachEvidence\n          ? 'AWAITING_TICKET_ID_FOR_EVIDENCE'\n          : 'AWAITING_TICKET_ID_FOR_STATUS',\n\n      conversation_mode:\n        'WF08_TICKET_STATUS_QUERY',\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n    },\n  },\n];"
+      },
+      "id": "f170c4e0-cdfb-442d-943e-f308c5da1505",
+      "name": "Build Ticket ID Follow-up Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        528
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Build WF06 Get Request\n */\nconst input =\n  $input.first()?.json ?? {};\n\nif (!input.ticket_id) {\n  throw new Error(\n    'Missing ticket_id before invoking WF06 get.'\n  );\n}\n\nreturn [\n  {\n    json: {\n      operation:\n        'get',\n\n      provider:\n        'google_sheets',\n\n      correlation_id:\n        input.correlation_id,\n\n      filters:\n        {\n          ticket_id:\n            input.ticket_id,\n        },\n\n      ticket:\n        {\n          ticket_id:\n            input.ticket_id,\n        },\n\n      requester_telegram_user_id:\n        input.requester_telegram_user_id,\n\n      requester_can_view_all:\n        input.requester_can_view_all === true,\n\n      telegram_chat_id:\n        input.telegram_chat_id,\n\n      query_context:\n        input,\n    },\n  },\n];"
+      },
+      "id": "c85248e3-4171-4cad-bda7-b45048c5c354",
+      "name": "Build WF06 Get Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Normalize WF06 Get Result\n *\n * Restores the trusted request context after the adapter call.\n */\nconst request =\n  $('Build WF06 Get Request').first()?.json ?? {};\n\nconst adapter =\n  $input.first()?.json ?? {};\n\nconst ticket =\n  adapter.ticket ??\n  adapter.data?.ticket ??\n  {};\n\nconst ticketId =\n  String(\n    ticket.ticket_id ??\n    adapter.ticket_id ??\n    adapter.internal_ticket_id ??\n    request.filters?.ticket_id ??\n    ''\n  ).trim();\n\nreturn [\n  {\n    json: {\n      ...request.query_context,\n\n      adapter_response:\n        adapter,\n\n      adapter_success:\n        adapter.success === true,\n\n      adapter_error:\n        adapter.error ??\n        '',\n\n      ticket_found:\n        adapter.success === true &&\n        Boolean(ticketId) &&\n        Object.keys(ticket).length > 0,\n\n      ticket_id:\n        ticketId,\n\n      ticket,\n\n      correlation_id:\n        request.correlation_id ??\n        adapter.correlation_id ??\n        '',\n\n      telegram_chat_id:\n        request.telegram_chat_id ??\n        '',\n\n      requester_telegram_user_id:\n        request.requester_telegram_user_id ??\n        '',\n\n      requester_can_view_all:\n        request.requester_can_view_all === true,\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n    },\n  },\n];"
+      },
+      "id": "21f74366-f620-4cc7-93d6-6977c838808e",
+      "name": "Normalize WF06 Get Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        928,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.adapter_success }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "1f29d59b-b7a0-4a0a-b898-9007e1e9e687",
+      "name": "WF06 Get Succeeded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        1168,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Return Adapter Error\n */\nconst input =\n  $input.first()?.json ?? {};\n\nconst message =\n  'No fue posible consultar el repositorio de tickets en este momento. Inténtalo nuevamente o solicita apoyo al equipo de soporte.';\n\nreturn [\n  {\n    json: {\n      ...input,\n\n      ok:\n        false,\n\n      success:\n        false,\n\n      status:\n        'ticketing_adapter_failed',\n\n      response_text:\n        message,\n\n      telegram_message:\n        message,\n\n      requires_follow_up:\n        false,\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n    },\n  },\n];"
+      },
+      "id": "ca5101e3-34a5-4be9-a043-a49fa4ba17c1",
+      "name": "Return Adapter Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1408,
+        528
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.ticket_found }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "4eda30e5-223a-4f91-bde6-a4d5b3b6063c",
+      "name": "Ticket Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        1408,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Return Ticket Not Found\n */\nconst input =\n  $input.first()?.json ?? {};\n\nconst message =\n  `No encontré el ticket ${input.ticket_id || 'solicitado'} o aún no está disponible. Verifica el código e inténtalo nuevamente.`;\n\nreturn [\n  {\n    json: {\n      ...input,\n\n      ok:\n        false,\n\n      success:\n        false,\n\n      status:\n        'ticket_not_found',\n\n      response_text:\n        message,\n\n      telegram_message:\n        message,\n\n      requires_follow_up:\n        true,\n\n      pending_action:\n        input.query_mode === 'attach_evidence'\n          ? 'AWAITING_TICKET_ID_FOR_EVIDENCE'\n          : 'AWAITING_TICKET_ID_FOR_STATUS',\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n    },\n  },\n];"
+      },
+      "id": "e50710ea-2743-4e8c-8aa1-acb75e905710",
+      "name": "Return Ticket Not Found",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1648,
+        528
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Check Ticket View Authorization\n *\n * A requester can view:\n * - their own ticket; or\n * - any ticket only when a trusted permission flag was passed by the gateway.\n *\n * Missing owner information is denied by default.\n */\nconst input =\n  $input.first()?.json ?? {};\n\nconst ticket =\n  input.ticket ?? {};\n\nconst requester =\n  String(\n    input.requester_telegram_user_id ??\n    ''\n  ).trim();\n\nconst owner =\n  String(\n    ticket.telegram_user_id ??\n    ''\n  ).trim();\n\nconst canViewAll =\n  input.requester_can_view_all === true;\n\nconst authorized =\n  canViewAll ||\n  (\n    Boolean(requester) &&\n    Boolean(owner) &&\n    requester === owner\n  );\n\nreturn [\n  {\n    json: {\n      ...input,\n\n      ticket,\n\n      authorized,\n\n      authorization_reason:\n        authorized\n          ? (\n              canViewAll\n                ? 'trusted_view_all_permission'\n                : 'ticket_owner'\n            )\n          : (\n              !owner\n                ? 'ticket_owner_missing'\n                : 'requester_is_not_ticket_owner'\n            ),\n    },\n  },\n];"
+      },
+      "id": "f28e3b4b-b317-4cbb-949f-4967a212c1ce",
+      "name": "Check Ticket View Authorization",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1648,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.authorized }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "4dbd2d41-63fa-4db3-81c0-90b035e5744c",
+      "name": "Authorized To View?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        1888,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Return Unauthorized Ticket Response\n *\n * Do not reveal whether a different user's ticket exists.\n */\nconst input =\n  $input.first()?.json ?? {};\n\nconst message =\n  'No tienes autorización para consultar o modificar este ticket.';\n\nreturn [\n  {\n    json: {\n      ...input,\n\n      ok:\n        false,\n\n      success:\n        false,\n\n      status:\n        'not_authorized',\n\n      response_text:\n        message,\n\n      telegram_message:\n        message,\n\n      requires_follow_up:\n        false,\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n    },\n  },\n];"
+      },
+      "id": "bc98da1d-e6dd-4ae6-af75-4c1f5288e0e8",
+      "name": "Return Unauthorized Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2128,
+        528
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.query_mode === 'attach_evidence' }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "951a726f-3381-4449-ba5c-d6f4d242a632",
+      "name": "Attach Evidence Mode?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        2128,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Build Attach Evidence Ready Response\n *\n * WF08 validates the ticket and authorization.\n * The next private upload must be routed through WF03, not processed here.\n */\nconst input =\n  $input.first()?.json ?? {};\n\nconst ticketId =\n  String(\n    input.ticket?.ticket_id ??\n    input.ticket_id ??\n    ''\n  ).trim();\n\nif (!ticketId) {\n  throw new Error(\n    'Missing ticket_id before preparing evidence upload prompt.'\n  );\n}\n\nconst message =\n  `Ticket ${ticketId} validado. Envía ahora una imagen JPEG, PNG, WEBP o un PDF de hasta 10 MB. La evidencia será almacenada de forma privada.`;\n\nreturn [\n  {\n    json: {\n      ...input,\n\n      ok:\n        true,\n\n      success:\n        true,\n\n      status:\n        'attach_evidence_ready',\n\n      ticket_id:\n        ticketId,\n\n      selected_ticket_id:\n        ticketId,\n\n      response_text:\n        message,\n\n      telegram_message:\n        message,\n\n      requires_follow_up:\n        true,\n\n      pending_action:\n        'AWAITING_EVIDENCE_UPLOAD_FOR_EXISTING_TICKET',\n\n      conversation_mode:\n        'WF03_PRIVATE_EVIDENCE_UPLOAD',\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n\n      manual_test_status:\n        'not_proven_until_n8n_dev_execution',\n    },\n  },\n];"
+      },
+      "id": "35e2d94e-9e7d-4e8a-a893-f424975f909d",
+      "name": "Build Attach Evidence Ready Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2576,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Build Ticket Status Response\n */\nconst input =\n  $input.first()?.json ?? {};\n\nconst ticket =\n  input.ticket ?? {};\n\nconst ticketId =\n  String(\n    ticket.ticket_id ??\n    input.ticket_id ??\n    ''\n  ).trim();\n\nif (!ticketId) {\n  throw new Error(\n    'Missing ticket_id while building ticket status response.'\n  );\n}\n\nconst lines =\n  [\n    `Ticket ${ticketId}`,\n    `Estado: ${ticket.status || 'no disponible'}`,\n    `Prioridad: ${ticket.priority || 'no disponible'}`,\n    `Módulo: ${ticket.module || 'no disponible'}`,\n    `Resumen: ${ticket.summary || 'sin resumen registrado'}`,\n  ];\n\nif (ticket.response_due_at) {\n  lines.push(\n    `Respuesta comprometida: ${ticket.response_due_at}`\n  );\n}\n\nif (ticket.resolution_due_at) {\n  lines.push(\n    `Resolución comprometida: ${ticket.resolution_due_at}`\n  );\n}\n\nconst message =\n  lines.join('\\n');\n\nreturn [\n  {\n    json: {\n      ...input,\n\n      ok:\n        true,\n\n      success:\n        true,\n\n      status:\n        'ticket_status_ready',\n\n      ticket_id:\n        ticketId,\n\n      response_text:\n        message,\n\n      telegram_message:\n        message,\n\n      requires_follow_up:\n        false,\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n\n      manual_test_status:\n        'not_proven_until_n8n_dev_execution',\n    },\n  },\n];"
+      },
+      "id": "227fb44d-5e67-4046-8a0a-c6c592c960e1",
+      "name": "Build Ticket Status Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2368,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Return Telegram Response\n *\n * Stable output contract for WF00.\n */\nconst input =\n  $input.first()?.json ?? {};\n\nconst message =\n  String(\n    input.response_text ??\n    input.telegram_message ??\n    'No fue posible generar una respuesta.'\n  );\n\nreturn [\n  {\n    json: {\n      ...input,\n\n      ok:\n        input.ok === true,\n\n      success:\n        input.success === true,\n\n      response_text:\n        message,\n\n      telegram_message:\n        message,\n\n      telegram_chat_id:\n        String(\n          input.telegram_chat_id ??\n          ''\n        ),\n\n      correlation_id:\n        String(\n          input.correlation_id ??\n          ''\n        ),\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n    },\n  },\n];"
+      },
+      "id": "09cd8005-c130-4752-9d81-cb1ec0e58c23",
+      "name": "Return Telegram Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2880,
+        256
+      ],
+      "notes": "Terminal output contract returned to WF00. WF08 does not send Telegram messages directly."
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "5GxA2chffCL2kcxC",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/5GxA2chffCL2kcxC",
+          "cachedResultName": "WF06 Ticketing Adapter"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        544,
+        288
+      ],
+      "id": "004e7daf-5e74-4ce7-a122-e79c103eadf6",
+      "name": "Execute WF06 Get1"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "5GxA2chffCL2kcxC",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/5GxA2chffCL2kcxC",
+          "cachedResultName": "WF06 Ticketing Adapter"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        208,
+        0
+      ],
+      "id": "687500f5-97d2-4e2c-84b6-3c9d21442eb0",
+      "name": "Execute WF06 List Open"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Execute Sub-workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Validate and Normalize Status Query Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate and Normalize Status Query Input": {
+      "main": [
+        [
+          {
+            "node": "Input Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input Valid?": {
+      "main": [
+        [
+          {
+            "node": "List Open Tickets?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Validation Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Return Validation Error": {
+      "main": [
+        [
+          {
+            "node": "Return Telegram Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Open Tickets?": {
+      "main": [
+        [
+          {
+            "node": "Build WF06 List Open Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ticket ID Missing?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build WF06 List Open Request": {
+      "main": [
+        [
+          {
+            "node": "Execute WF06 List Open",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Open Tickets Response": {
+      "main": [
+        [
+          {
+            "node": "Return Telegram Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ticket ID Missing?": {
+      "main": [
+        [
+          {
+            "node": "Build Ticket ID Follow-up Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build WF06 Get Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Ticket ID Follow-up Prompt": {
+      "main": [
+        [
+          {
+            "node": "Return Telegram Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build WF06 Get Request": {
+      "main": [
+        [
+          {
+            "node": "Execute WF06 Get1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize WF06 Get Result": {
+      "main": [
+        [
+          {
+            "node": "WF06 Get Succeeded?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WF06 Get Succeeded?": {
+      "main": [
+        [
+          {
+            "node": "Ticket Found?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Adapter Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Return Adapter Error": {
+      "main": [
+        [
+          {
+            "node": "Return Telegram Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ticket Found?": {
+      "main": [
+        [
+          {
+            "node": "Check Ticket View Authorization",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Ticket Not Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Return Ticket Not Found": {
+      "main": [
+        [
+          {
+            "node": "Return Telegram Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Ticket View Authorization": {
+      "main": [
+        [
+          {
+            "node": "Authorized To View?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Authorized To View?": {
+      "main": [
+        [
+          {
+            "node": "Attach Evidence Mode?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Unauthorized Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Return Unauthorized Response": {
+      "main": [
+        [
+          {
+            "node": "Return Telegram Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Attach Evidence Mode?": {
+      "main": [
+        [
+          {
+            "node": "Build Attach Evidence Ready Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Ticket Status Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Attach Evidence Ready Response": {
+      "main": [
+        [
+          {
+            "node": "Return Telegram Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Ticket Status Response": {
+      "main": [
+        [
+          {
+            "node": "Return Telegram Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute WF06 Get1": {
+      "main": [
+        [
+          {
+            "node": "Normalize WF06 Get Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute WF06 List Open": {
+      "main": [
+        [
+          {
+            "node": "Build Open Tickets Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "9ec18051-07f8-456d-8e53-dfb9d33ebacc",
+  "meta": {
+    "instanceId": "b692ccab08a10f53bd270e05e8212c4097c8c57097cdaa07956e48d62f7fa2b4"
+  },
+  "nodeGroups": [],
+  "id": "QEZM2dngyVNqM2f7",
+  "tags": [
+    {
+      "updatedAt": "2026-06-15T20:29:04.760Z",
+      "createdAt": "2026-06-15T20:29:04.760Z",
+      "id": "miv5WnTDh6mhdZw5",
+      "name": "wf08-corrected"
+    },
+    {
+      "updatedAt": "2026-06-15T20:26:53.480Z",
+      "createdAt": "2026-06-15T20:26:53.480Z",
+      "id": "q9SuP5yDpAHteHlo",
+      "name": "sap-helpdesk-autopilot"
+    },
+    {
+      "updatedAt": "2026-06-15T20:29:04.710Z",
+      "createdAt": "2026-06-15T20:29:04.710Z",
+      "id": "yNOzXaben3IgEbAB",
+      "name": "ticket-status"
+    }
+  ]
+}

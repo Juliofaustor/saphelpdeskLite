@@ -1,0 +1,1658 @@
+{
+  "name": "WF02_Incident_Conversation_Orchestrator",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "/**\n * Validate and Normalize Orchestrator Input\n *\n * Normaliza el contrato recibido desde WF00 y conserva únicamente\n * metadata de evidencia. Los binarios solo pueden viajar hacia WF03.\n */\n\nconst item =\n  $input.first() ?? { json: {} };\n\nconst input =\n  item.json ?? {};\n\nconst asText = (value) =>\n  String(value ?? '').trim();\n\nconst telegramUpdateId =\n  asText(\n    input.telegram_update_id ??\n    input.update_id ??\n    ''\n  );\n\nconst telegramChatId =\n  asText(\n    input.telegram_chat_id ??\n    input.chat_id ??\n    ''\n  );\n\nconst telegramUserId =\n  asText(\n    input.telegram_user_id ??\n    input.user_id ??\n    ''\n  );\n\nconst telegramUsername =\n  asText(\n    input.telegram_username ??\n    input.username ??\n    ''\n  );\n\nconst conversationKey =\n  asText(\n    input.conversation_key ??\n    (\n      telegramChatId && telegramUserId\n        ? `${telegramChatId}:${telegramUserId}`\n        : ''\n    )\n  );\n\nconst correlationId =\n  asText(\n    input.correlation_id ??\n    (\n      telegramUpdateId\n        ? `TG-${telegramUpdateId}`\n        : `WF02-${conversationKey || $execution.id}`\n    )\n  );\n\nconst callbackData =\n  asText(\n    input.callback_data ??\n    ''\n  );\n\nconst telegramText =\n  asText(\n    input.telegram_text ??\n    input.message_text ??\n    input.text ??\n    ''\n  );\n\nconst photos =\n  Array.isArray(input.photos)\n    ? input.photos\n    : [];\n\nconst document =\n  input.document ??\n  null;\n\nconst lastPhoto =\n  photos.length\n    ? photos[photos.length - 1]\n    : null;\n\nconst providedEvidence =\n  input.evidence ??\n  {};\n\nconst evidence =\n  {\n    has_evidence:\n      providedEvidence.has_evidence === true ||\n      Boolean(\n        providedEvidence.file_id ||\n        document?.file_id ||\n        lastPhoto?.file_id\n      ),\n\n    file_id:\n      asText(\n        providedEvidence.file_id ??\n        document?.file_id ??\n        lastPhoto?.file_id ??\n        ''\n      ),\n\n    file_name:\n      asText(\n        providedEvidence.file_name ??\n        document?.file_name ??\n        (\n          lastPhoto\n            ? `telegram_evidence_${telegramUpdateId || 'photo'}.jpg`\n            : ''\n        )\n      ),\n\n    mime_type:\n      asText(\n        providedEvidence.mime_type ??\n        document?.mime_type ??\n        (\n          lastPhoto\n            ? 'image/jpeg'\n            : ''\n        )\n      ),\n\n    file_size:\n      Number(\n        providedEvidence.file_size ??\n        document?.file_size ??\n        lastPhoto?.file_size ??\n        0\n      ),\n\n    send_to_llm:\n      false,\n\n    index_in_rag:\n      false,\n  };\n\nlet eventType =\n  asText(\n    input.event_type ??\n    ''\n  ).toUpperCase();\n\nif (!eventType) {\n  if (callbackData) {\n    eventType =\n      'CALLBACK';\n  }\n\n  else if (evidence.has_evidence) {\n    eventType =\n      document\n        ? 'DOCUMENT'\n        : 'PHOTO';\n  }\n\n  else if (telegramText) {\n    eventType =\n      'TEXT';\n  }\n\n  else {\n    eventType =\n      'UNKNOWN';\n  }\n}\n\nconst flatAllowedModules =\n  input.allowed_modules ??\n  input.user?.allowed_modules ??\n  [];\n\nconst allowedModules =\n  Array.isArray(flatAllowedModules)\n    ? flatAllowedModules\n        .map((value) => asText(value).toUpperCase())\n        .filter(Boolean)\n    : asText(flatAllowedModules || 'FI,MM,SD,ECP,ACCESS,CROSS')\n        .split(',')\n        .map((value) => asText(value).toUpperCase())\n        .filter(Boolean);\n\nconst user =\n  {\n    ...(\n      input.user ??\n      {}\n    ),\n\n    display_name:\n      input.user?.display_name ??\n      input.display_name ??\n      '',\n\n    role:\n      input.user?.role ??\n      input.user_role ??\n      '',\n\n    allowed_modules:\n      allowedModules.length\n        ? allowedModules\n        : [\n            'FI',\n            'MM',\n            'SD',\n            'ECP',\n            'ACCESS',\n            'CROSS',\n          ],\n  };\n\nconst errors =\n  [];\n\nif (!correlationId) {\n  errors.push(\n    'correlation_id is required'\n  );\n}\n\nif (!conversationKey) {\n  errors.push(\n    'conversation_key is required'\n  );\n}\n\nif (!telegramChatId) {\n  errors.push(\n    'telegram_chat_id is required'\n  );\n}\n\nif (!telegramUserId) {\n  errors.push(\n    'telegram_user_id is required'\n  );\n}\n\nif (!eventType || eventType === 'UNKNOWN') {\n  errors.push(\n    'event_type is required'\n  );\n}\n\nreturn [\n  {\n    json: {\n      ...input,\n\n      correlation_id:\n        correlationId,\n\n      conversation_key:\n        conversationKey,\n\n      telegram_update_id:\n        telegramUpdateId,\n\n      telegram_chat_id:\n        telegramChatId,\n\n      telegram_user_id:\n        telegramUserId,\n\n      telegram_username:\n        telegramUsername,\n\n      telegram_text:\n        telegramText,\n\n      message_text:\n        telegramText,\n\n      callback_data:\n        callbackData,\n\n      event_type:\n        eventType,\n\n      photos,\n      document,\n      evidence,\n      user,\n\n      ok:\n        errors.length === 0,\n\n      errors,\n\n      status:\n        errors.length\n          ? 'validation_failed'\n          : 'orchestrator_input_valid',\n\n      received_at:\n        new Date().toISOString(),\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n    },\n\n    binary:\n      item.binary,\n  },\n];"
+      },
+      "id": "5fd01a27-57b9-4687-90e5-73e19ebeb8bf",
+      "name": "Validate Orchestrator Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -816,
+        240
+      ],
+      "notes": "Validates required routing fields; no binary is sent to LLM."
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Resolve State Transition\n *\n * Máquina de estados determinística del reporte guiado.\n * No utiliza IA para autorizar usuarios ni para modificar tickets.\n */\n\nconst input =\n  $('Validate Orchestrator Input').first()?.json ?? {};\n\nconst rows =\n  $input\n    .all()\n    .map((item) => item.json ?? {});\n\nconst now =\n  new Date();\n\nconst expiryMs =\n  120 * 60 * 1000;\n\nconst asText = (value) =>\n  String(value ?? '').trim();\n\nconst parseJsonArray = (value) => {\n  if (Array.isArray(value)) {\n    return value;\n  }\n\n  if (!value) {\n    return [];\n  }\n\n  try {\n    const parsed =\n      JSON.parse(value);\n\n    return Array.isArray(parsed)\n      ? parsed\n      : [];\n  }\n\n  catch {\n    return [];\n  }\n};\n\nconst isExpired = (row) => {\n  if (!row?.expires_at) {\n    return false;\n  }\n\n  const expires =\n    new Date(\n      row.expires_at\n    ).getTime();\n\n  return Number.isFinite(expires) &&\n    expires <= now.getTime();\n};\n\nconst terminalStates =\n  new Set([\n    'COMPLETED',\n    'CANCELLED',\n  ]);\n\nconst activeState =\n  rows.find(\n    (row) =>\n      row.conversation_key ===\n      input.conversation_key\n  ) ??\n  input.active_state ??\n  {};\n\nlet state =\n  asText(\n    activeState.status ??\n    input.current_status ??\n    'MAIN_MENU'\n  ).toUpperCase();\n\nif (\n  isExpired(activeState)\n) {\n  state =\n    'EXPIRED';\n}\n\nif (\n  terminalStates.has(state)\n) {\n  state =\n    'MAIN_MENU';\n}\n\nlet selectedModule =\n  asText(\n    activeState.selected_module ??\n    input.selected_module ??\n    ''\n  ).toUpperCase();\n\nlet selectedImpact =\n  asText(\n    activeState.selected_impact ??\n    input.selected_impact ??\n    ''\n  ).toLowerCase();\n\nlet description =\n  asText(\n    activeState.description ??\n    input.stored_description ??\n    input.description ??\n    ''\n  );\n\nlet attachments =\n  parseJsonArray(\n    activeState.attachments_json ??\n    input.attachments_json ??\n    '[]'\n  );\n\nconst callback =\n  asText(\n    input.callback_data ??\n    ''\n  );\n\nconst text =\n  asText(\n    input.message_text ??\n    input.telegram_text ??\n    ''\n  );\n\nconst eventType =\n  asText(\n    input.event_type ??\n    ''\n  ).toUpperCase();\n\nconst evidence =\n  input.evidence ??\n  {};\n\nconst allowedModules =\n  Array.isArray(\n    input.user?.allowed_modules\n  )\n    ? input.user.allowed_modules\n        .map(\n          (module) =>\n            asText(module).toUpperCase()\n        )\n        .filter(Boolean)\n    : [\n        'FI',\n        'MM',\n        'SD',\n        'ECP',\n        'ACCESS',\n        'CROSS',\n      ];\n\nconst normalizedAllowedModules =\n  allowedModules.length\n    ? allowedModules\n    : [\n        'FI',\n        'MM',\n        'SD',\n        'ECP',\n        'ACCESS',\n        'CROSS',\n      ];\n\nconst impactToPriority =\n  {\n    critical:\n      'P1',\n\n    high:\n      'P2',\n\n    medium:\n      'P3',\n\n    low:\n      'P4',\n  };\n\nconst sanitizeSummary = (value) => {\n  const clean =\n    asText(value)\n      .replace(\n        /\\s+/g,\n        ' '\n      );\n\n  if (!clean) {\n    return 'Incidencia SAP reportada por Telegram';\n  }\n\n  return clean.length > 140\n    ? `${clean.slice(0, 137)}...`\n    : clean;\n};\n\nconst response = (\n  nextStatus,\n  message,\n  responseUi,\n  nextAction = 'RESPOND_ONLY',\n  extra = {}\n) => {\n  const nextAttachments =\n    extra.attachments ??\n    attachments;\n\n  return [\n    {\n      json: {\n        ...input,\n\n        ok:\n          true,\n\n        current_status:\n          state,\n\n        next_status:\n          nextStatus,\n\n        next_action:\n          nextAction,\n\n        response_ui:\n          responseUi,\n\n        response_text:\n          message,\n\n        selected_action:\n          extra.selected_action ??\n          input.selected_action ??\n          callback ??\n          '',\n\n        selected_module:\n          extra.selected_module ??\n          selectedModule,\n\n        selected_impact:\n          extra.selected_impact ??\n          selectedImpact,\n\n        description:\n          extra.description ??\n          description,\n\n        attachments_json:\n          JSON.stringify(\n            nextAttachments\n          ),\n\n        ticket_id:\n          extra.ticket_id ??\n          activeState.ticket_id ??\n          input.ticket_id ??\n          '',\n\n        expires_at:\n          new Date(\n            now.getTime() +\n            expiryMs\n          ).toISOString(),\n\n        evidence_policy:\n          {\n            send_to_llm:\n              false,\n\n            auto_index_rag:\n              false,\n\n            index_in_rag:\n              false,\n          },\n\n        rag_request:\n          extra.rag_request ??\n          null,\n\n        ticket_request:\n          extra.ticket_request ??\n          null,\n\n        evidence_request:\n          extra.evidence_request ??\n          null,\n      },\n    },\n  ];\n};\n\n/**\n * Cancelación defensiva.\n * Normalmente WF00 resuelve action:cancel antes de invocar WF02.\n */\nif (\n  callback ===\n    'action:cancel'\n) {\n  return response(\n    'CANCELLED',\n    'La operación fue cancelada. Usa /menu cuando desees iniciar una nueva solicitud.',\n    'TERMINAL',\n    'RESPOND_ONLY'\n  );\n}\n\n/**\n * Inicio explícito de una incidencia.\n */\nif (\n  callback ===\n    'action:report_incident' ||\n  input.selected_action ===\n    'action:report_incident' ||\n  input.selected_action ===\n    'report_incident'\n) {\n  return response(\n    'AWAITING_MODULE',\n    'Selecciona el módulo SAP afectado:',\n    'MODULE',\n    'RESPOND_ONLY',\n    {\n      selected_action:\n        'action:report_incident',\n\n      selected_module:\n        '',\n\n      selected_impact:\n        '',\n\n      description:\n        '',\n\n      attachments:\n        [],\n    }\n  );\n}\n\n/**\n * Conversación vencida.\n */\nif (\n  state ===\n    'EXPIRED'\n) {\n  return response(\n    'AWAITING_MODULE',\n    'La conversación anterior venció. Selecciona el módulo SAP afectado para iniciar un nuevo reporte:',\n    'MODULE',\n    'RESPOND_ONLY',\n    {\n      selected_module:\n        '',\n\n      selected_impact:\n        '',\n\n      description:\n        '',\n\n      attachments:\n        [],\n    }\n  );\n}\n\n/**\n * Texto libre recibido fuera de un reporte guiado.\n */\nif (\n  state ===\n    'MAIN_MENU'\n) {\n  if (\n    eventType ===\n      'TEXT' &&\n    text\n  ) {\n    return response(\n      'AWAITING_MODULE',\n      'Recibí tu mensaje. Para orientar el caso, selecciona primero el módulo SAP afectado:',\n      'MODULE',\n      'RESPOND_ONLY',\n      {\n        description:\n          text,\n      }\n    );\n  }\n\n  return response(\n    'AWAITING_MODULE',\n    'Selecciona el módulo SAP afectado:',\n    'MODULE'\n  );\n}\n\n/**\n * Selección del módulo.\n */\nif (\n  state ===\n    'AWAITING_MODULE'\n) {\n  if (\n    !callback.startsWith(\n      'module:'\n    )\n  ) {\n    return response(\n      'AWAITING_MODULE',\n      'Selecciona un módulo usando los botones:',\n      'MODULE'\n    );\n  }\n\n  const module =\n    asText(\n      callback.split(':')[1]\n    ).toUpperCase();\n\n  if (\n    !normalizedAllowedModules.includes(\n      module\n    )\n  ) {\n    return response(\n      'AWAITING_MODULE',\n      'No tienes permiso registrado para ese módulo. Selecciona un módulo habilitado para tu usuario:',\n      'MODULE'\n    );\n  }\n\n  selectedModule =\n    module;\n\n  return response(\n    'AWAITING_IMPACT',\n    `Módulo ${module} registrado. Selecciona el impacto operativo:`,\n    'IMPACT',\n    'RESPOND_ONLY',\n    {\n      selected_module:\n        module,\n    }\n  );\n}\n\n/**\n * Selección del impacto.\n */\nif (\n  state ===\n    'AWAITING_IMPACT'\n) {\n  if (\n    !callback.startsWith(\n      'impact:'\n    )\n  ) {\n    return response(\n      'AWAITING_IMPACT',\n      'Selecciona el impacto usando los botones:',\n      'IMPACT'\n    );\n  }\n\n  const impact =\n    asText(\n      callback.split(':')[1]\n    ).toLowerCase();\n\n  if (\n    ![\n      'critical',\n      'high',\n      'medium',\n      'low',\n    ].includes(\n      impact\n    )\n  ) {\n    return response(\n      'AWAITING_IMPACT',\n      'El impacto recibido no es válido. Selecciona una opción usando los botones:',\n      'IMPACT'\n    );\n  }\n\n  selectedImpact =\n    impact;\n\n  if (\n    description\n  ) {\n    return response(\n      'AWAITING_EVIDENCE_DECISION',\n      'Impacto registrado. ¿Deseas adjuntar evidencia privada, como una imagen o PDF?',\n      'EVIDENCE_DECISION',\n      'RESPOND_ONLY',\n      {\n        selected_impact:\n          impact,\n      }\n    );\n  }\n\n  return response(\n    'AWAITING_DESCRIPTION',\n    'Describe el problema con el mayor contexto posible. No incluyas credenciales ni datos sensibles innecesarios.',\n    'TEXT',\n    'RESPOND_ONLY',\n    {\n      selected_impact:\n        impact,\n    }\n  );\n}\n\n/**\n * Captura de descripción.\n */\nif (\n  state ===\n    'AWAITING_DESCRIPTION'\n) {\n  if (\n    (\n      eventType ===\n        'PHOTO' ||\n      eventType ===\n        'DOCUMENT'\n    ) &&\n    !text\n  ) {\n    const pendingEvidence =\n      {\n        file_id:\n          evidence.file_id ??\n          '',\n\n        file_name:\n          evidence.file_name ??\n          '',\n\n        mime_type:\n          evidence.mime_type ??\n          '',\n\n        file_size:\n          evidence.file_size ??\n          0,\n\n        pending_storage:\n          true,\n\n        send_to_llm:\n          false,\n\n        index_in_rag:\n          false,\n      };\n\n    attachments =\n      attachments.concat([\n        pendingEvidence,\n      ]);\n\n    return response(\n      'AWAITING_DESCRIPTION',\n      'Recibí una evidencia, pero necesito primero una descripción textual del problema. El archivo no será enviado al LLM.',\n      'TEXT',\n      'RESPOND_ONLY',\n      {\n        attachments,\n      }\n    );\n  }\n\n  if (\n    !text\n  ) {\n    return response(\n      'AWAITING_DESCRIPTION',\n      'Envía una descripción textual del problema para continuar.',\n      'TEXT'\n    );\n  }\n\n  description =\n    text;\n\n  return response(\n    'AWAITING_EVIDENCE_DECISION',\n    'Descripción registrada. ¿Deseas adjuntar evidencia privada, como una imagen o PDF?',\n    'EVIDENCE_DECISION',\n    'RESPOND_ONLY',\n    {\n      description:\n        text,\n    }\n  );\n}\n\n/**\n * Decisión sobre evidencia.\n */\nif (\n  state ===\n    'AWAITING_EVIDENCE_DECISION'\n) {\n  if (\n    callback ===\n      'evidence:yes'\n  ) {\n    return response(\n      'AWAITING_EVIDENCE_UPLOAD',\n      'Envía ahora una imagen o PDF. Se guardará en Google Drive privado y no será enviado al LLM ni indexado automáticamente en RAG.',\n      'TEXT'\n    );\n  }\n\n  if (\n    callback ===\n      'evidence:no'\n  ) {\n    return response(\n      'READY_FOR_RAG',\n      'Consultaré la base de conocimiento aprobada para preparar una orientación guiada.',\n      'TEXT',\n      'RAG_GUIDANCE',\n      {\n        rag_request:\n          {\n            module:\n              selectedModule,\n\n            impact:\n              selectedImpact,\n\n            description,\n\n            correlation_id:\n              input.correlation_id,\n\n            evidence_metadata:\n              [],\n          },\n      }\n    );\n  }\n\n  return response(\n    'AWAITING_EVIDENCE_DECISION',\n    'Indica si adjuntarás evidencia usando los botones:',\n    'EVIDENCE_DECISION'\n  );\n}\n\n/**\n * Carga de evidencia privada.\n */\nif (\n  state ===\n    'AWAITING_EVIDENCE_UPLOAD'\n) {\n  if (\n    callback ===\n      'evidence:no'\n  ) {\n    return response(\n      'READY_FOR_RAG',\n      'Continuaré sin evidencia y consultaré la base de conocimiento aprobada.',\n      'TEXT',\n      'RAG_GUIDANCE',\n      {\n        rag_request:\n          {\n            module:\n              selectedModule,\n\n            impact:\n              selectedImpact,\n\n            description,\n\n            correlation_id:\n              input.correlation_id,\n\n            evidence_metadata:\n              [],\n          },\n      }\n    );\n  }\n\n  if (\n    !evidence.has_evidence\n  ) {\n    return response(\n      'AWAITING_EVIDENCE_UPLOAD',\n      'Adjunta una imagen o PDF para continuar. También puedes usar /cancelar si deseas abandonar la operación.',\n      'TEXT'\n    );\n  }\n\n  return response(\n    'AWAITING_EVIDENCE_UPLOAD',\n    'Guardaré la evidencia en Google Drive privado y luego consultaré la base de conocimiento aprobada.',\n    'TEXT',\n    'STORE_EVIDENCE_AND_RAG',\n    {\n      evidence_request:\n        {\n          correlation_id:\n            input.correlation_id,\n\n          conversation_key:\n            input.conversation_key,\n\n          telegram_update_id:\n            input.telegram_update_id,\n\n          telegram_chat_id:\n            input.telegram_chat_id,\n\n          telegram_user_id:\n            input.telegram_user_id,\n\n          telegram_file_id:\n            evidence.file_id,\n\n          file_name:\n            evidence.file_name,\n\n          mime_type:\n            evidence.mime_type,\n\n          file_size:\n            evidence.file_size,\n\n          module:\n            selectedModule,\n\n          ticket_id:\n            activeState.ticket_id ??\n            input.ticket_id ??\n            '',\n\n          binary_property:\n            'data',\n\n          send_to_llm:\n            false,\n\n          index_in_rag:\n            false,\n        },\n    }\n  );\n}\n\n/**\n * Reintento de recuperación RAG.\n */\nif (\n  state ===\n    'READY_FOR_RAG'\n) {\n  return response(\n    'READY_FOR_RAG',\n    'Consultaré la base de conocimiento aprobada para preparar una orientación guiada.',\n    'TEXT',\n    'RAG_GUIDANCE',\n    {\n      rag_request:\n        {\n          module:\n            selectedModule,\n\n          impact:\n            selectedImpact,\n\n          description,\n\n          correlation_id:\n            input.correlation_id,\n\n          evidence_metadata:\n            attachments,\n        },\n    }\n  );\n}\n\n/**\n * Confirmación de creación del ticket.\n */\nif (\n  state ===\n    'AWAITING_TICKET_CONFIRMATION'\n) {\n  if (\n    callback ===\n      'ticket:create'\n  ) {\n    const priority =\n      impactToPriority[\n        selectedImpact\n      ] ??\n      'P3';\n\n    return response(\n      'AWAITING_TICKET_CONFIRMATION',\n      'Crearé el ticket operativo y registraré la trazabilidad correspondiente.',\n      'TEXT',\n      'CREATE_TICKET',\n      {\n        ticket_request:\n          {\n            action:\n              'create',\n\n            provider:\n              'google_sheets',\n\n            correlation_id:\n              input.correlation_id,\n\n            conversation_key:\n              input.conversation_key,\n\n            telegram_update_id:\n              input.telegram_update_id,\n\n            telegram_chat_id:\n              input.telegram_chat_id,\n\n            telegram_user_id:\n              input.telegram_user_id,\n\n            telegram_username:\n              input.telegram_username,\n\n            module:\n              selectedModule,\n\n            priority,\n\n            impact:\n              selectedImpact,\n\n            summary:\n              sanitizeSummary(\n                description\n              ),\n\n            description,\n\n            evidence_refs:\n              attachments,\n\n            source_channel:\n              'telegram',\n          },\n      }\n    );\n  }\n\n  if (\n    callback ===\n      'case:resolved'\n  ) {\n    return response(\n      'COMPLETED',\n      'Caso cerrado como orientado sin crear ticket. Usa /menu cuando desees iniciar una nueva solicitud.',\n      'TERMINAL'\n    );\n  }\n\n  return response(\n    'AWAITING_TICKET_CONFIRMATION',\n    'Confirma si deseas crear un ticket o cerrar el caso como orientado:',\n    'TICKET_CONFIRMATION'\n  );\n}\n\nreturn response(\n  'AWAITING_MODULE',\n  'No pude determinar el siguiente paso. Selecciona nuevamente el módulo SAP afectado:',\n  'MODULE',\n  'RESPOND_ONLY',\n  {\n    selected_module:\n      '',\n\n    selected_impact:\n      '',\n\n    description:\n      '',\n\n    attachments:\n      [],\n  }\n);"
+      },
+      "id": "bcaa2f75-f49e-483c-8883-ae624fc8fbbe",
+      "name": "Resolve State Transition",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        240
+      ],
+      "notes": "Deterministic state machine: no authorization, SLA, MIME validation, idempotency or SAP execution via AI."
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Prepare WF03 Evidence Payload\n *\n * Envía a WF03 únicamente el contrato de almacenamiento privado\n * y conserva el binario solo si realmente existe.\n */\n\nconst item =\n  $input.first() ?? { json: {} };\n\nconst request =\n  item.json?.evidence_request ??\n  {};\n\nif (\n  !request.telegram_file_id &&\n  !item.binary?.data\n) {\n  throw new Error(\n    'Missing Telegram file_id or binary data for private evidence storage.'\n  );\n}\n\nreturn [\n  {\n    json: {\n      ...request,\n\n      send_to_llm:\n        false,\n\n      index_in_rag:\n        false,\n    },\n\n    binary:\n      item.binary,\n  },\n];"
+      },
+      "id": "1f1b36d2-466e-4511-82ff-6cee537618f1",
+      "name": "Prepare WF03 Evidence Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        656,
+        -112
+      ],
+      "notes": "Evidence is stored privately; send_to_llm and index_in_rag remain false."
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Prepare RAG Request After Evidence\n *\n * Conserva exclusivamente metadata privada devuelta por WF03.\n */\n\nconst base =\n  $('Resolve State Transition').first()?.json ?? {};\n\nconst evidenceResult =\n  $input.first()?.json ?? {};\n\nconst parseArray = (value) => {\n  if (Array.isArray(value)) {\n    return value;\n  }\n\n  try {\n    const parsed =\n      JSON.parse(\n        value ??\n        '[]'\n      );\n\n    return Array.isArray(parsed)\n      ? parsed\n      : [];\n  }\n\n  catch {\n    return [];\n  }\n};\n\nconst attachments =\n  parseArray(\n    base.attachments_json\n  );\n\nif (\n  evidenceResult.drive_file_id ||\n  evidenceResult.drive_private_path ||\n  evidenceResult.evidence_id\n) {\n  attachments.push(\n    {\n      evidence_id:\n        evidenceResult.evidence_id ??\n        '',\n\n      drive_file_id:\n        evidenceResult.drive_file_id ??\n        '',\n\n      drive_private_path:\n        evidenceResult.drive_private_path ??\n        '',\n\n      mime_type:\n        evidenceResult.mime_type ??\n        base.evidence_request?.mime_type ??\n        '',\n\n      sanitized_file_name:\n        evidenceResult.sanitized_file_name ??\n        evidenceResult.file_name ??\n        '',\n\n      send_to_llm:\n        false,\n\n      index_in_rag:\n        false,\n\n      public_link_created:\n        false,\n    }\n  );\n}\n\nreturn [\n  {\n    json: {\n      ...base,\n\n      attachments_json:\n        JSON.stringify(\n          attachments\n        ),\n\n      rag_request:\n        {\n          module:\n            base.selected_module,\n\n          impact:\n            base.selected_impact,\n\n          description:\n            base.description,\n\n          correlation_id:\n            base.correlation_id,\n\n          evidence_metadata:\n            attachments,\n        },\n\n      evidence_storage_result:\n        {\n          ...evidenceResult,\n\n          send_to_llm:\n            false,\n\n          index_in_rag:\n            false,\n        },\n    },\n  },\n];"
+      },
+      "id": "5a7d0441-d754-475e-899f-efb4999ce4e3",
+      "name": "Prepare RAG Request After Evidence",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1168,
+        -112
+      ],
+      "notes": "Carries only private metadata; no image/PDF binary goes to RAG or LLM."
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Prepare WF04 RAG Payload\n *\n * Envía a WF04 una consulta enriquecida y compatible con diferentes\n * contratos de recuperación. La clave es permitir fallback CROSS porque\n * la carga inicial de WF01 suele publicar documentos transversales.\n * No transfiere binarios ni evidencia privada al LLM/RAG.\n */\n\nconst base =\n  $input.first()?.json ?? {};\n\nconst request =\n  base.rag_request ??\n  {};\n\nconst asText = (value) =>\n  String(value ?? '').trim();\n\nconst normalizeModule = (value) => {\n  const module = asText(value).toUpperCase();\n  return module || 'CROSS';\n};\n\nconst selectedModule =\n  normalizeModule(\n    request.module ??\n    base.selected_module ??\n    base.module ??\n    'CROSS'\n  );\n\nconst impact =\n  asText(\n    request.impact ??\n    base.selected_impact ??\n    base.impact ??\n    ''\n  ).toLowerCase();\n\nconst description =\n  asText(\n    request.description ??\n    base.description ??\n    base.stored_description ??\n    base.telegram_text ??\n    base.message_text ??\n    ''\n  );\n\nif (!description) {\n  throw new Error('Missing description before RAG retrieval.');\n}\n\n/**\n * Importante:\n * - Los documentos cargados por WF01 pueden estar etiquetados como CROSS.\n * - Si WF04 filtra solo por ECP/FI/MM/etc., puede descartar toda la KB.\n * - Enviamos module_scope = [módulo seleccionado, CROSS] para que WF04\n *   pueda buscar primero lo específico y luego lo transversal.\n */\nconst moduleScope =\n  [...new Set([selectedModule, 'CROSS'].filter(Boolean))];\n\nconst ragQuery =\n  [\n    `Módulo SAP seleccionado: ${selectedModule}.`,\n    impact ? `Impacto operativo: ${impact}.` : '',\n    `Incidencia reportada por el usuario: ${description}.`,\n    'Buscar en base de conocimiento publicada: causas probables, validaciones iniciales, datos mínimos requeridos, pasos de revisión, criterios de escalamiento y cuándo crear ticket.',\n    'Considerar también artículos transversales CROSS si no existe una guía específica del módulo.'\n  ]\n    .filter(Boolean)\n    .join(' ');\n\nconst metadataFilter =\n  {\n    source_type: 'knowledge_source',\n    publication_status: 'published',\n    user_evidence: 'false',\n\n    /**\n     * Campos defensivos para WF04.\n     * Si WF04 soporta filtros por metadata, debe usar module_any\n     * o module_scope_any para aceptar módulo seleccionado o CROSS.\n     */\n    module_any: moduleScope,\n    module_scope_any: moduleScope,\n    allowed_modules: moduleScope,\n  };\n\nreturn [\n  {\n    json: {\n      ...request,\n\n      module:\n        selectedModule,\n\n      selected_module:\n        selectedModule,\n\n      impact,\n\n      description,\n\n      correlation_id:\n        request.correlation_id ??\n        base.correlation_id ??\n        '',\n\n      /**\n       * Alias de consulta para que WF04 pueda consumir cualquiera\n       * de estos nombres según su implementación.\n       */\n      rag_query:\n        ragQuery,\n\n      query:\n        ragQuery,\n\n      search_query:\n        ragQuery,\n\n      question:\n        ragQuery,\n\n      user_query:\n        description,\n\n      /**\n       * Parámetros recomendados para pruebas.\n       * Luego puedes endurecer el threshold cuando la recuperación funcione.\n       */\n      top_k:\n        Number(request.top_k ?? 8),\n\n      match_count:\n        Number(request.match_count ?? 8),\n\n      similarity_threshold:\n        Number(request.similarity_threshold ?? 0.20),\n\n      minimum_similarity:\n        Number(request.minimum_similarity ?? 0.15),\n\n      module_scope:\n        moduleScope,\n\n      metadata_filter:\n        metadataFilter,\n\n      retrieval_filter:\n        metadataFilter,\n\n      fallback_module:\n        'CROSS',\n\n      wf02_context:\n        {\n          ...base,\n\n          rag_request:\n            undefined,\n\n          evidence_request:\n            undefined,\n\n          send_binary_to_llm:\n            false,\n\n          index_evidence_in_rag:\n            false,\n        },\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n\n      debug_wf04_payload:\n        {\n          module: selectedModule,\n          module_scope: moduleScope,\n          top_k: Number(request.top_k ?? 8),\n          similarity_threshold: Number(request.similarity_threshold ?? 0.20),\n          query_preview: ragQuery.slice(0, 300),\n        },\n    },\n  },\n];"
+      },
+      "id": "b9e4592d-f20f-41cd-80eb-8f769aaebd17",
+      "name": "Prepare WF04 RAG Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        656,
+        80
+      ],
+      "notes": "RAG request uses text description and approved KB only."
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Prepare Guided Answer Response\n *\n * Reconstruye el contexto de WF02 después de WF04 y agrega trazabilidad\n * mínima para depurar si WF04 recuperó documentos o devolvió fallback.\n */\n\nconst rag =\n  $input.first()?.json ?? {};\n\nconst ragRequest =\n  $('Prepare WF04 RAG Payload').first()?.json ?? {};\n\nconst base =\n  ragRequest.wf02_context ??\n  $('Resolve State Transition').first()?.json ??\n  {};\n\nconst asText = (value) =>\n  String(value ?? '').trim();\n\nconst docs =\n  Array.isArray(rag.documents)\n    ? rag.documents\n    : Array.isArray(rag.results)\n      ? rag.results\n      : Array.isArray(rag.matches)\n        ? rag.matches\n        : Array.isArray(rag.retrieved_documents)\n          ? rag.retrieved_documents\n          : [];\n\nconst retrievedCount =\n  Number(\n    rag.retrieved_count ??\n    rag.match_count ??\n    docs.length ??\n    0\n  );\n\nconst answer =\n  asText(\n    rag.response_text ??\n    rag.guided_answer ??\n    rag.answer ??\n    rag.response ??\n    ''\n  ) ||\n  'No encontré una referencia publicada suficientemente cercana en la base de conocimiento. Registra el mensaje exacto del error y, si corresponde, adjunta una evidencia privada. Recomiendo crear un ticket para revisión humana.';\n\nreturn [\n  {\n    json: {\n      ...base,\n\n      next_status:\n        'AWAITING_TICKET_CONFIRMATION',\n\n      next_action:\n        'RESPOND_ONLY',\n\n      response_ui:\n        'TICKET_CONFIRMATION',\n\n      response_text:\n        `${answer}\\n\\n¿Deseas crear un ticket operativo para seguimiento?`,\n\n      guided_answer:\n        answer,\n\n      rag_result:\n        {\n          ...rag,\n\n          retrieved_count:\n            retrievedCount,\n\n          documents_found:\n            retrievedCount > 0,\n\n          wf04_query:\n            ragRequest.rag_query ??\n            ragRequest.query ??\n            '',\n\n          wf04_module_scope:\n            ragRequest.module_scope ??\n            [],\n\n          send_binary_to_llm:\n            false,\n\n          index_evidence_in_rag:\n            false,\n        },\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n    },\n  },\n];"
+      },
+      "id": "006f8bf9-2e34-4835-998a-0ff3089810f7",
+      "name": "Prepare Guided Answer Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        80
+      ],
+      "notes": "Asks deterministic ticket confirmation after RAG answer."
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Prepare WF05 Ticket Payload\n *\n * Delega creación de ticket hacia WF05.\n */\n\nconst request =\n  $input.first()?.json?.ticket_request ??\n  {};\n\nif (\n  !request.correlation_id ||\n  !request.telegram_user_id ||\n  !request.module ||\n  !request.description\n) {\n  throw new Error(\n    'Incomplete ticket request before invoking WF05.'\n  );\n}\n\nreturn [\n  {\n    json: {\n      ...request,\n\n      action:\n        request.action ??\n        'create',\n\n      provider:\n        request.provider ??\n        'google_sheets',\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n    },\n  },\n];"
+      },
+      "id": "034382d2-f146-4982-9fea-b136879c024c",
+      "name": "Prepare WF05 Ticket Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        656,
+        480
+      ],
+      "notes": "Delegates Google Sheets ticketing to WF05; no Sheets logic in orchestrator."
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Return Telegram response\n *\n * Devuelve un contrato estable hacia WF00.\n */\n\nconst prepared =\n  $('Prepare Conversation Output').first()?.json ?? {};\n\nconst telegramResult =\n  $input.first()?.json ?? {};\n\nreturn [\n  {\n    json: {\n      ok:\n        true,\n\n      success:\n        true,\n\n      status:\n        prepared.next_status ??\n        'UNKNOWN',\n\n      next_status:\n        prepared.next_status ??\n        '',\n\n      next_action:\n        prepared.next_action ??\n        '',\n\n      response_ui:\n        prepared.response_ui ??\n        '',\n\n      response_text:\n        prepared.response_text ??\n        '',\n\n      telegram_chat_id:\n        prepared.telegram_chat_id ??\n        '',\n\n      telegram_user_id:\n        prepared.telegram_user_id ??\n        '',\n\n      conversation_key:\n        prepared.conversation_key ??\n        '',\n\n      correlation_id:\n        prepared.correlation_id ??\n        '',\n\n      ticket_id:\n        prepared.ticket_id ??\n        '',\n\n      state_persisted:\n        prepared.state_persisted ??\n        ![\n          'COMPLETED',\n          'CANCELLED',\n        ].includes(\n          prepared.next_status\n        ),\n\n      telegram_sent:\n        telegramResult.ok !== false,\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n    },\n  },\n];"
+      },
+      "id": "984b19f2-d0ee-4835-9c62-8d936a035a23",
+      "name": "Return Telegram response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2912,
+        368
+      ],
+      "notes": "Terminal contract returned to WF00 after Telegram delivery."
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -1072,
+        240
+      ],
+      "id": "5f28bb2c-8afa-43f8-b82d-1c49190ebbdd",
+      "name": "Execute Sub-workflow Trigger"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "92d05a76-66ba-4d64-9323-8ec9629f4e43",
+                    "leftValue": "={{ $json.next_action }}",
+                    "rightValue": "STORE_EVIDENCE_AND_RAG",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "STORE_EVIDENCE_AND_RAG"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "d34fc5be-d5d7-48a5-b1dd-cdb92953756a",
+                    "leftValue": "={{ $json.next_action }}",
+                    "rightValue": "RAG_GUIDANCE",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "RAG_GUIDANCE"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "c8a97e1d-79c5-4e91-98ed-5900e1252483",
+                    "leftValue": "={{ $json.next_action }}",
+                    "rightValue": "RESPOND_ONLY",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "RESPOND_ONLY"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "6308855e-6710-4074-9b9c-250ce7e68414",
+                    "leftValue": "={{ $json.next_action }}",
+                    "rightValue": "CREATE_TICKET",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "CREATE_TICKET"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        400,
+        240
+      ],
+      "id": "477aaca9-2382-49b7-8e47-2b794322e439",
+      "name": "Switch next action"
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Prepare Conversation Output\n *\n * Unifica el contexto de cualquier rama antes de persistir\n * o eliminar el estado temporal.\n */\n\nconst root =\n  $('Execute Sub-workflow Trigger').first()?.json ?? {};\n\nconst current =\n  $input.first()?.json ?? {};\n\nconst asText = (value) =>\n  String(value ?? '').trim();\n\nconst telegramChatId =\n  asText(\n    current.telegram_chat_id ??\n    root.telegram_chat_id ??\n    ''\n  );\n\nconst telegramUserId =\n  asText(\n    current.telegram_user_id ??\n    root.telegram_user_id ??\n    ''\n  );\n\nconst conversationKey =\n  asText(\n    current.conversation_key ??\n    root.conversation_key ??\n    (\n      telegramChatId &&\n      telegramUserId\n        ? `${telegramChatId}:${telegramUserId}`\n        : ''\n    )\n  );\n\nif (!telegramChatId) {\n  throw new Error(\n    'Missing telegram_chat_id before state persistence.'\n  );\n}\n\nif (!telegramUserId) {\n  throw new Error(\n    'Missing telegram_user_id before state persistence.'\n  );\n}\n\nif (!conversationKey) {\n  throw new Error(\n    'Missing conversation_key before state persistence.'\n  );\n}\n\nconst nextStatus =\n  asText(\n    current.next_status ??\n    current.status ??\n    'AWAITING_MODULE'\n  );\n\nconst promptByStatus =\n  {\n    AWAITING_MODULE:\n      'Selecciona el módulo SAP afectado:',\n\n    AWAITING_IMPACT:\n      'Selecciona el impacto operativo:',\n\n    AWAITING_DESCRIPTION:\n      'Describe brevemente el problema SAP.',\n\n    AWAITING_EVIDENCE_DECISION:\n      '¿Deseas adjuntar evidencia privada?',\n\n    AWAITING_EVIDENCE_UPLOAD:\n      'Envía una imagen o PDF para continuar.',\n\n    AWAITING_TICKET_CONFIRMATION:\n      '¿Deseas crear un ticket operativo para seguimiento?',\n\n    COMPLETED:\n      'Operación completada. Usa /menu para iniciar una nueva solicitud.',\n\n    CANCELLED:\n      'La operación fue cancelada. Usa /menu para iniciar una nueva solicitud.',\n  };\n\nconst responseText =\n  asText(\n    current.response_text ??\n    current.telegram_response?.text ??\n    current.telegram_message ??\n    current.bot_response ??\n    promptByStatus[\n      nextStatus\n    ] ??\n    ''\n  );\n\nif (!responseText) {\n  throw new Error(\n    `Missing response_text for state \"${nextStatus || 'UNKNOWN'}\".`\n  );\n}\n\nconst responseUi =\n  asText(\n    current.response_ui ??\n    (\n      nextStatus ===\n        'AWAITING_MODULE'\n        ? 'MODULE'\n        : nextStatus ===\n            'AWAITING_IMPACT'\n          ? 'IMPACT'\n          : nextStatus ===\n              'AWAITING_EVIDENCE_DECISION'\n            ? 'EVIDENCE_DECISION'\n            : nextStatus ===\n                'AWAITING_TICKET_CONFIRMATION'\n              ? 'TICKET_CONFIRMATION'\n              : [\n                  'COMPLETED',\n                  'CANCELLED',\n                ].includes(\n                  nextStatus\n                )\n                ? 'TERMINAL'\n                : 'TEXT'\n    )\n  );\n\nconst attachmentsJson =\n  typeof current.attachments_json ===\n    'string'\n    ? current.attachments_json\n    : JSON.stringify(\n        current.attachments_json ??\n        []\n      );\n\nreturn [\n  {\n    json: {\n      ...root,\n      ...current,\n\n      telegram_chat_id:\n        telegramChatId,\n\n      telegram_user_id:\n        telegramUserId,\n\n      telegram_username:\n        asText(\n          current.telegram_username ??\n          root.telegram_username ??\n          ''\n        ),\n\n      conversation_key:\n        conversationKey,\n\n      correlation_id:\n        asText(\n          current.correlation_id ??\n          root.correlation_id ??\n          `TG-${current.telegram_update_id ?? root.telegram_update_id ?? ''}`\n        ),\n\n      response_text:\n        responseText,\n\n      response_ui:\n        responseUi,\n\n      next_status:\n        nextStatus,\n\n      next_action:\n        asText(\n          current.next_action ??\n          'RESPOND_ONLY'\n        ),\n\n      selected_action:\n        asText(\n          current.selected_action ??\n          root.selected_action ??\n          ''\n        ),\n\n      selected_module:\n        asText(\n          current.selected_module ??\n          ''\n        ),\n\n      selected_impact:\n        asText(\n          current.selected_impact ??\n          ''\n        ),\n\n      description:\n        asText(\n          current.description ??\n          current.stored_description ??\n          ''\n        ),\n\n      attachments_json:\n        attachmentsJson,\n\n      ticket_id:\n        asText(\n          current.ticket_id ??\n          ''\n        ),\n\n      expires_at:\n        current.expires_at ??\n        new Date(\n          Date.now() +\n          120 * 60 * 1000\n        ).toISOString(),\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n    },\n  },\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        912,
+        240
+      ],
+      "id": "34d791a4-67ce-48c0-aa90-3fda48332c10",
+      "name": "Prepare Conversation Output"
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Prepare Ticket Confirmation Response\n *\n * Formatea el resultado devuelto por WF05 y finaliza\n * la conversación guiada.\n */\n\nconst base =\n  $('Resolve State Transition').first()?.json ?? {};\n\nconst ticketResult =\n  $input.first()?.json ?? {};\n\nconst ticketId =\n  String(\n    ticketResult.ticket_id ??\n    ticketResult.internal_ticket_id ??\n    ticketResult.ticket?.ticket_id ??\n    ticketResult.id ??\n    ''\n  ).trim();\n\nconst persisted =\n  ticketResult.ok !== false &&\n  ticketResult.success !== false &&\n  Boolean(\n    ticketId\n  );\n\nconst responseText =\n  persisted\n    ? `Ticket ${ticketId} registrado correctamente. Recibirás notificaciones según el flujo operativo.`\n    : 'No fue posible confirmar el registro del ticket. Se requiere revisión técnica antes de reintentar.';\n\nreturn [\n  {\n    json: {\n      ...base,\n\n      ticket_id:\n        ticketId,\n\n      next_status:\n        persisted\n          ? 'COMPLETED'\n          : 'AWAITING_TICKET_CONFIRMATION',\n\n      next_action:\n        'RESPOND_ONLY',\n\n      response_ui:\n        persisted\n          ? 'TERMINAL'\n          : 'TICKET_CONFIRMATION',\n\n      response_text:\n        responseText,\n\n      ticket_created:\n        persisted,\n\n      ticket_result:\n        ticketResult,\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n    },\n  },\n];"
+      },
+      "id": "aede809e-9f28-4251-acf1-a2234fc525f3",
+      "name": "Prepare Ticket Confirmation Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1168,
+        480
+      ],
+      "notes": "Formats ticket result returned by WF05."
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Restore Conversation Output\n *\n * Recupera el contexto preparado antes de realizar Upsert o Delete\n * sobre pending_conversations.\n */\n\nconst prepared =\n  $('Prepare Conversation Output').first()?.json ?? {};\n\nconst persistenceResult =\n  $input.first()?.json ?? {};\n\nconst stateCleared =\n  [\n    'COMPLETED',\n    'CANCELLED',\n  ].includes(\n    prepared.next_status\n  );\n\nreturn [\n  {\n    json: {\n      ...prepared,\n\n      persistence_result:\n        persistenceResult,\n\n      state_persisted:\n        !stateCleared,\n\n      state_cleared:\n        stateCleared,\n    },\n  },\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2048,
+        368
+      ],
+      "id": "acb4fa57-cf63-4ec5-abf6-c5d630f9a188",
+      "name": "Restore Conversation Output"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "4e15191d-393c-468c-b924-fadab80c467c",
+              "leftValue": "={{ $json.ok === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -560,
+        240
+      ],
+      "id": "90f9c95f-386a-4e5a-a7e9-5ae8f477ec22",
+      "name": "Input Valid?"
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Return Validation Error\n *\n * Devuelve un error estable a WF00 sin intentar enviar Telegram\n * si faltan datos esenciales del canal.\n */\nconst input =\n  $input.first()?.json ?? {};\n\nreturn [\n  {\n    json: {\n      ok:\n        false,\n\n      success:\n        false,\n\n      status:\n        'validation_failed',\n\n      errors:\n        input.errors ??\n        [\n          'Invalid WF02 input',\n        ],\n\n      correlation_id:\n        input.correlation_id ??\n        '',\n\n      conversation_key:\n        input.conversation_key ??\n        '',\n\n      response_text:\n        'No fue posible iniciar el reporte porque faltan datos técnicos de la conversación.',\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n    },\n  },\n];"
+      },
+      "id": "6be08cad-1dbc-4e07-b80c-6be5097fd729",
+      "name": "Return Validation Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -96,
+        416
+      ],
+      "notes": "Terminal validation response returned to WF00."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "80add350-79e2-44a4-b7f7-a3f7e6d032c5",
+              "leftValue": "={{ ['COMPLETED','CANCELLED'].includes($json.next_status) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1152,
+        288
+      ],
+      "id": "6c147a98-5f86-4b17-85db-7c9f428ef7b1",
+      "name": "State Terminal?"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "8faaffae-4c10-470e-b4bc-6a92493b748a",
+                    "leftValue": "={{ $json.response_ui }}",
+                    "rightValue": "MODULE",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "MODULE"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "376b8629-2a6a-4077-bbe5-e4184ac7d507",
+                    "leftValue": "={{ $json.response_ui }}",
+                    "rightValue": "IMPACT",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "IMPACT"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "aab1b70b-047f-4942-bfd6-76e4cc0c0234",
+                    "leftValue": "={{ $json.response_ui }}",
+                    "rightValue": "EVIDENCE_DECISION",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "EVIDENCE_DECISION"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "01e0d263-6d0f-4a10-b450-453077d17ace",
+                    "leftValue": "={{ $json.response_ui }}",
+                    "rightValue": "TICKET_CONFIRMATION",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "TICKET_CONFIRMATION"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "ade396ad-e10e-4594-b3a3-72d23041b405",
+                    "leftValue": "={{ $json.response_ui }}",
+                    "rightValue": "TERMINAL",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "TERMINAL"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "16ec82fd-a9c9-4e5f-af57-4c45e97c0fdc",
+                    "leftValue": "={{ $json.response_ui }}",
+                    "rightValue": "TEXT",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "TEXT"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        2336,
+        368
+      ],
+      "id": "a47a0b05-8191-43fa-bece-0b48a0bdf0db",
+      "name": "Switch Response UI"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.telegram_chat_id }}",
+        "text": "={{ $json.response_text }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "FI",
+                    "additionalFields": {
+                      "callback_data": "module:FI"
+                    }
+                  },
+                  {
+                    "text": "MM",
+                    "additionalFields": {
+                      "callback_data": "module:MM"
+                    }
+                  },
+                  {
+                    "text": "SD",
+                    "additionalFields": {
+                      "callback_data": "module:SD"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "SuccessFactors / ECP",
+                    "additionalFields": {
+                      "callback_data": "module:ECP"
+                    }
+                  },
+                  {
+                    "text": "Accesos",
+                    "additionalFields": {
+                      "callback_data": "module:ACCESS"
+                    }
+                  },
+                  {
+                    "text": "Transversal",
+                    "additionalFields": {
+                      "callback_data": "module:CROSS"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "❌ Cancelar operación",
+                    "additionalFields": {
+                      "callback_data": "action:cancel"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "2330fd55-520c-4772-898f-3d949d100c11",
+      "name": "Send Module Prompt",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        2624,
+        16
+      ],
+      "webhookId": "69b18d9f-5927-4d78-a683-6bdfac98b89f",
+      "credentials": {
+        "telegramApi": {
+          "id": "3HFFVCfPtmybnHQp",
+          "name": "Telegram account"
+        }
+      },
+      "notes": "Sends text only. Evidence binaries are never sent to Telegram from WF02."
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.telegram_chat_id }}",
+        "text": "={{ $json.response_text }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "Crítico",
+                    "additionalFields": {
+                      "callback_data": "impact:critical"
+                    }
+                  },
+                  {
+                    "text": "Alto",
+                    "additionalFields": {
+                      "callback_data": "impact:high"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "Medio",
+                    "additionalFields": {
+                      "callback_data": "impact:medium"
+                    }
+                  },
+                  {
+                    "text": "Bajo",
+                    "additionalFields": {
+                      "callback_data": "impact:low"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "❌ Cancelar operación",
+                    "additionalFields": {
+                      "callback_data": "action:cancel"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "7f3d1e41-48f6-4ebf-91e2-67d2fdb927d5",
+      "name": "Send Impact Prompt",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        2624,
+        208
+      ],
+      "webhookId": "38d91be7-acbc-454b-9643-2df2e14f43b2",
+      "credentials": {
+        "telegramApi": {
+          "id": "3HFFVCfPtmybnHQp",
+          "name": "Telegram account"
+        }
+      },
+      "notes": "Sends text only. Evidence binaries are never sent to Telegram from WF02."
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.telegram_chat_id }}",
+        "text": "={{ $json.response_text }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "Sí, adjuntaré evidencia",
+                    "additionalFields": {
+                      "callback_data": "evidence:yes"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "No, continuar sin evidencia",
+                    "additionalFields": {
+                      "callback_data": "evidence:no"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "❌ Cancelar operación",
+                    "additionalFields": {
+                      "callback_data": "action:cancel"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "d6b55206-3d09-4cf1-9ece-241450dc96ee",
+      "name": "Send Evidence Decision Prompt",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        2624,
+        400
+      ],
+      "webhookId": "4295b917-7f81-4de8-b333-f8dae7a36ec0",
+      "credentials": {
+        "telegramApi": {
+          "id": "3HFFVCfPtmybnHQp",
+          "name": "Telegram account"
+        }
+      },
+      "notes": "Sends text only. Evidence binaries are never sent to Telegram from WF02."
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.telegram_chat_id }}",
+        "text": "={{ $json.response_text }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "Crear ticket",
+                    "additionalFields": {
+                      "callback_data": "ticket:create"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "Caso resuelto con orientación",
+                    "additionalFields": {
+                      "callback_data": "case:resolved"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "❌ Cancelar operación",
+                    "additionalFields": {
+                      "callback_data": "action:cancel"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "584638af-bdc0-4195-8535-d6ca71e949af",
+      "name": "Send Ticket Confirmation Prompt",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        2624,
+        656
+      ],
+      "webhookId": "431e5891-86ed-4bbe-b733-476df4590259",
+      "credentials": {
+        "telegramApi": {
+          "id": "3HFFVCfPtmybnHQp",
+          "name": "Telegram account"
+        }
+      },
+      "notes": "Sends text only. Evidence binaries are never sent to Telegram from WF02."
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.telegram_chat_id }}",
+        "text": "={{ $json.response_text }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "Menú principal",
+                    "additionalFields": {
+                      "callback_data": "action:menu"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "24978470-f9a2-4f08-9c74-103a24ce83f4",
+      "name": "Send Terminal Response",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        2624,
+        864
+      ],
+      "webhookId": "4bde1816-0f84-499e-a926-98ed977625a7",
+      "credentials": {
+        "telegramApi": {
+          "id": "3HFFVCfPtmybnHQp",
+          "name": "Telegram account"
+        }
+      },
+      "notes": "Sends text only. Evidence binaries are never sent to Telegram from WF02."
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.telegram_chat_id }}",
+        "text": "={{ $json.response_text }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "❌ Cancelar operación",
+                    "additionalFields": {
+                      "callback_data": "action:cancel"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "2d35a255-bc45-4603-8f35-b4527267d167",
+      "name": "Send Text Response",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        2624,
+        1088
+      ],
+      "webhookId": "a34a8826-b70c-431f-a844-4986dcca0db2",
+      "credentials": {
+        "telegramApi": {
+          "id": "3HFFVCfPtmybnHQp",
+          "name": "Telegram account"
+        }
+      },
+      "notes": "Sends text only. Evidence binaries are never sent to Telegram from WF02."
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "PFeDpY07TNGGMTE5",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/PFeDpY07TNGGMTE5",
+          "cachedResultName": "WF04 RAG Retrieve Guided Answer"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1104,
+        80
+      ],
+      "id": "4a2d67a5-2290-4460-85ce-66ccb80a2507",
+      "name": "Execute WF04 RAG Guided Answer",
+      "alwaysOutputData": true,
+      "notes": "WF04 must search Supabase documents using query/rag_query and accept module_scope including CROSS."
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "B8mYnpQlnN3q4F26",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/B8mYnpQlnN3q4F26",
+          "cachedResultName": "WF03 Evidence Google Drive Storage"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        864,
+        -112
+      ],
+      "id": "30c6a2b3-d514-4472-a785-8d1755601027",
+      "name": "Execute WF03 Evidence Storage"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "jaci3dKq0N6z06rZ",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/jaci3dKq0N6z06rZ",
+          "cachedResultName": "WF05 Google Sheets Ticket Create Update"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        912,
+        480
+      ],
+      "id": "e9176388-5f03-467b-bdc0-7464c4a189d5",
+      "name": "Execute WF05 Ticket Create Update"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "t2ztmkKU6Cf7Bx7N",
+          "mode": "list",
+          "cachedResultName": "pending conversations",
+          "cachedResultUrl": "/projects/ZfCyOLkTHQ9pzVyt/datatables/t2ztmkKU6Cf7Bx7N"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "conversation_key",
+              "keyValue": "={{ $json.conversation_key }}"
+            }
+          ]
+        },
+        "limit": 1
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        -128,
+        208
+      ],
+      "id": "d5423451-117c-4bbf-b3e9-fae6c5062c96",
+      "name": "Load active state",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "deleteRows",
+        "dataTableId": {
+          "__rl": true,
+          "value": "t2ztmkKU6Cf7Bx7N",
+          "mode": "list",
+          "cachedResultName": "pending conversations",
+          "cachedResultUrl": "/projects/ZfCyOLkTHQ9pzVyt/datatables/t2ztmkKU6Cf7Bx7N"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "conversation_key",
+              "keyValue": "={{ $json.conversation_key }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1600,
+        656
+      ],
+      "id": "b7aed465-e435-43b2-bf0c-f48735f8575d",
+      "name": "Delete pending_conversations",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "value": "t2ztmkKU6Cf7Bx7N",
+          "mode": "list",
+          "cachedResultName": "pending conversations",
+          "cachedResultUrl": "/projects/ZfCyOLkTHQ9pzVyt/datatables/t2ztmkKU6Cf7Bx7N"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "conversation_key",
+              "keyValue": "={{ $json.conversation_key }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "conversation_key": "={{ $json.conversation_key }}",
+            "telegram_chat_id": "={{ $json.telegram_chat_id }}",
+            "telegram_user_id": "={{ $json.telegram_user_id }}",
+            "telegram_username": "={{ $json.telegram_username }}",
+            "status": "={{ $json.next_status }}",
+            "selected_action": "={{ $json.selected_action }}",
+            "selected_module": "={{ $json.selected_module }}",
+            "selected_impact": "={{ $json.selected_impact }}",
+            "description": "={{ $json.description }}",
+            "pending_action": "={{ $json.pending_action }}",
+            "ticket_id": "={{ $json.ticket_id }}",
+            "attachments_json": "={{ $json.attachments_json }}",
+            "expires_at": "={{ $json.expires_at }}",
+            "created_at": "={{ $json.created_at || $json.received_at || $now.toISO() }}",
+            "updated_at": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "conversation_key",
+              "displayName": "conversation_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "telegram_chat_id",
+              "displayName": "telegram_chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "telegram_user_id",
+              "displayName": "telegram_user_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "telegram_username",
+              "displayName": "telegram_username",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "selected_action",
+              "displayName": "selected_action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "selected_module",
+              "displayName": "selected_module",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "selected_impact",
+              "displayName": "selected_impact",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "description",
+              "displayName": "description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "pending_action",
+              "displayName": "pending_action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "attachments_json",
+              "displayName": "attachments_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "ticket_id",
+              "displayName": "ticket_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "expires_at",
+              "displayName": "expires_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "updated_at",
+              "displayName": "updated_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1488,
+        336
+      ],
+      "id": "3f49cda7-5d84-4200-9b24-29d7d4e0171a",
+      "name": "Persist pending_conversations",
+      "alwaysOutputData": true
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Execute Sub-workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Validate Orchestrator Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Orchestrator Input": {
+      "main": [
+        [
+          {
+            "node": "Input Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input Valid?": {
+      "main": [
+        [
+          {
+            "node": "Load active state",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Validation Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve State Transition": {
+      "main": [
+        [
+          {
+            "node": "Switch next action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch next action": {
+      "main": [
+        [
+          {
+            "node": "Prepare WF03 Evidence Payload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare WF04 RAG Payload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Conversation Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare WF05 Ticket Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare WF03 Evidence Payload": {
+      "main": [
+        [
+          {
+            "node": "Execute WF03 Evidence Storage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare RAG Request After Evidence": {
+      "main": [
+        [
+          {
+            "node": "Prepare WF04 RAG Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare WF04 RAG Payload": {
+      "main": [
+        [
+          {
+            "node": "Execute WF04 RAG Guided Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Guided Answer Response": {
+      "main": [
+        [
+          {
+            "node": "Prepare Conversation Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare WF05 Ticket Payload": {
+      "main": [
+        [
+          {
+            "node": "Execute WF05 Ticket Create Update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Ticket Confirmation Response": {
+      "main": [
+        [
+          {
+            "node": "Prepare Conversation Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Conversation Output": {
+      "main": [
+        [
+          {
+            "node": "State Terminal?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "State Terminal?": {
+      "main": [
+        [
+          {
+            "node": "Delete pending_conversations",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Persist pending_conversations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Conversation Output": {
+      "main": [
+        [
+          {
+            "node": "Switch Response UI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch Response UI": {
+      "main": [
+        [
+          {
+            "node": "Send Module Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Impact Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Evidence Decision Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Ticket Confirmation Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Terminal Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Text Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Module Prompt": {
+      "main": [
+        [
+          {
+            "node": "Return Telegram response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Impact Prompt": {
+      "main": [
+        [
+          {
+            "node": "Return Telegram response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Evidence Decision Prompt": {
+      "main": [
+        [
+          {
+            "node": "Return Telegram response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Ticket Confirmation Prompt": {
+      "main": [
+        [
+          {
+            "node": "Return Telegram response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Terminal Response": {
+      "main": [
+        [
+          {
+            "node": "Return Telegram response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Text Response": {
+      "main": [
+        [
+          {
+            "node": "Return Telegram response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute WF04 RAG Guided Answer": {
+      "main": [
+        [
+          {
+            "node": "Prepare Guided Answer Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute WF03 Evidence Storage": {
+      "main": [
+        [
+          {
+            "node": "Prepare RAG Request After Evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute WF05 Ticket Create Update": {
+      "main": [
+        [
+          {
+            "node": "Prepare Ticket Confirmation Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load active state": {
+      "main": [
+        [
+          {
+            "node": "Resolve State Transition",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete pending_conversations": {
+      "main": [
+        [
+          {
+            "node": "Restore Conversation Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Persist pending_conversations": {
+      "main": [
+        [
+          {
+            "node": "Restore Conversation Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "3a0ffe35-9d13-4f6f-9996-2733a74fe96c",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "b692ccab08a10f53bd270e05e8212c4097c8c57097cdaa07956e48d62f7fa2b4"
+  },
+  "nodeGroups": [],
+  "id": "qeFjWNDehOjyIIdO",
+  "tags": []
+}

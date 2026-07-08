@@ -1,0 +1,1916 @@
+{
+  "name": "WF06 Ticketing Adapter",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "74cab792-1c06-469d-83e0-5355bc3b9397",
+      "name": "Execute Sub-workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -1136,
+        416
+      ],
+      "notes": "Adapter input contract: provider, operation, correlation_id and either ticket, ticket_event or filters. Configure workflow settings so authorized parent workflows may call this sub-workflow."
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Validate and Normalize Adapter Request\n *\n * WF06 isolates the ticketing provider. The current enabled provider is\n * Google Sheets. No binary evidence or public evidence URL is accepted.\n */\nconst input = $input.first()?.json ?? {};\nconst binaryKeys = Object.keys($binary ?? {});\n\nconst operation = String(\n  input.operation ??\n  input.action ??\n  ''\n).trim().toLowerCase();\n\nconst provider = String(\n  input.provider ??\n  'google_sheets'\n).trim().toLowerCase();\n\nconst ticket =\n  input.ticket && typeof input.ticket === 'object'\n    ? input.ticket\n    : {};\n\nconst ticketEvent =\n  input.ticket_event && typeof input.ticket_event === 'object'\n    ? input.ticket_event\n    : {};\n\nconst filters =\n  input.filters && typeof input.filters === 'object'\n    ? input.filters\n    : {};\n\nconst correlationId = String(\n  input.correlation_id ??\n  ticket.correlation_id ??\n  ticketEvent.correlation_id ??\n  (input.telegram_update_id ? `TG-${input.telegram_update_id}` : '')\n).trim();\n\nconst idempotencyKey = String(\n  input.idempotency_key ??\n  ticket.idempotency_key ??\n  ticketEvent.idempotency_key ??\n  ''\n).trim();\n\nconst allowedOperations = new Set([\n  'create',\n  'update',\n  'get',\n  'list_open',\n  'append_event',\n]);\n\nconst allowedProviders = new Set([\n  'google_sheets',\n  'future_itsm',\n]);\n\nconst publicReferenceDetected = (() => {\n  const serialized = JSON.stringify({\n    evidence_links: ticket.evidence_links ?? [],\n    evidence_refs_json: ticket.evidence_refs_json ?? '',\n    evidence_metadata: ticket.evidence_metadata ?? null,\n    ticket_event_evidence_refs_json: ticketEvent.evidence_refs_json ?? '',\n  });\n\n  return (\n    /https?:\\/\\//i.test(serialized) ||\n    /\"public_link_created\"\\s*:\\s*true/i.test(serialized) ||\n    /\"public_url\"\\s*:\\s*\"[^\"]+\"/i.test(serialized)\n  );\n})();\n\nconst errors = [];\n\nif (!allowedOperations.has(operation)) {\n  errors.push(\n    'operation must be create, update, get, list_open or append_event'\n  );\n}\n\nif (!allowedProviders.has(provider)) {\n  errors.push(\n    'provider must be google_sheets or future_itsm'\n  );\n}\n\nif (!correlationId) {\n  errors.push(\n    'correlation_id or telegram_update_id is required'\n  );\n}\n\nif (binaryKeys.length > 0) {\n  errors.push(\n    'binary evidence must not enter WF06'\n  );\n}\n\nif (publicReferenceDetected) {\n  errors.push(\n    'public evidence URLs are forbidden; use private Drive IDs or private paths only'\n  );\n}\n\nif (operation === 'create') {\n  if (!ticket.ticket_id) {\n    errors.push(\n      'ticket.ticket_id is required for create'\n    );\n  }\n\n  if (!idempotencyKey) {\n    errors.push(\n      'ticket.idempotency_key is required for create'\n    );\n  }\n}\n\nif (operation === 'update') {\n  if (!ticket.ticket_id) {\n    errors.push(\n      'ticket.ticket_id is required for update'\n    );\n  }\n}\n\nif (operation === 'get') {\n  const ticketId =\n    filters.ticket_id ??\n    ticket.ticket_id ??\n    input.ticket_id ??\n    '';\n\n  if (!ticketId) {\n    errors.push(\n      'filters.ticket_id or ticket.ticket_id is required for get'\n    );\n  }\n}\n\nif (operation === 'append_event') {\n  if (!ticketEvent.event_id) {\n    errors.push(\n      'ticket_event.event_id is required for append_event'\n    );\n  }\n\n  if (!ticketEvent.ticket_id) {\n    errors.push(\n      'ticket_event.ticket_id is required for append_event'\n    );\n  }\n}\n\nreturn [\n  {\n    json: {\n      ...input,\n\n      provider,\n      operation,\n      correlation_id:\n        correlationId,\n\n      idempotency_key:\n        idempotencyKey,\n\n      ticket: {\n        ...ticket,\n        correlation_id:\n          ticket.correlation_id ??\n          correlationId,\n\n        idempotency_key:\n          ticket.idempotency_key ??\n          idempotencyKey,\n      },\n\n      ticket_event: {\n        ...ticketEvent,\n        correlation_id:\n          ticketEvent.correlation_id ??\n          correlationId,\n\n        idempotency_key:\n          ticketEvent.idempotency_key ??\n          idempotencyKey,\n      },\n\n      filters: {\n        ...filters,\n        ticket_id:\n          filters.ticket_id ??\n          ticket.ticket_id ??\n          input.ticket_id ??\n          '',\n      },\n\n      validation_ok:\n        errors.length === 0,\n\n      provider_enabled:\n        provider === 'google_sheets',\n\n      errors,\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n    },\n  },\n];"
+      },
+      "id": "a85df2cb-2985-44b1-a7c7-fef7d4c04e8c",
+      "name": "Validate and Normalize Adapter Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -880,
+        416
+      ],
+      "notes": "Rejects invalid operations, binaries and public evidence references before any Google Sheets call."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.validation_ok }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "527ad3b5-ea9a-4b6c-8058-a1393b244472",
+      "name": "Request Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        -624,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/** Return Adapter Validation Error */\nconst input = $input.first()?.json ?? {};\n\nreturn [\n  {\n    json: {\n      ok: false,\n      success: false,\n      provider:\n        input.provider ??\n        'unknown',\n\n      operation:\n        input.operation ??\n        '',\n\n      status:\n        'adapter_validation_failed',\n\n      correlation_id:\n        input.correlation_id ??\n        '',\n\n      errors:\n        input.errors ??\n        ['validation_failed'],\n\n      error:\n        (input.errors ?? ['validation_failed']).join('; '),\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n    },\n  },\n];"
+      },
+      "id": "f4b996b0-52ec-4852-97e3-d5bddce63de1",
+      "name": "Return Adapter Validation Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -448,
+        720
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.provider_enabled }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "34121001-6025-41da-9318-ec9cfa45f34e",
+      "name": "Google Sheets Provider Enabled?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        -352,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/** Return Future ITSM Disabled */\nconst input = $input.first()?.json ?? {};\n\nreturn [\n  {\n    json: {\n      ok: false,\n      success: false,\n      provider:\n        input.provider ??\n        'future_itsm',\n\n      operation:\n        input.operation ??\n        '',\n\n      status:\n        'provider_disabled',\n\n      correlation_id:\n        input.correlation_id ??\n        '',\n\n      error:\n        'future_itsm provider is intentionally disabled until an authorized migration phase.',\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n    },\n  },\n];"
+      },
+      "id": "e640a44d-3b0a-4a0b-9511-9f47c5df7f1d",
+      "name": "Return Future ITSM Disabled",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -96,
+        752
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "37d40383-fff4-45f0-bd61-576770ae5672",
+                    "leftValue": "={{ $json.operation }}",
+                    "rightValue": "create",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "CREATE"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "a6fe9dc4-4549-4b20-bfa1-234688eaa0f0",
+                    "leftValue": "={{ $json.operation }}",
+                    "rightValue": "update",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "UPDATE"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c8d7def8-67b6-4e10-a745-76e61aebc7c5",
+                    "leftValue": "={{ $json.operation }}",
+                    "rightValue": "get",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "GET"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "4851012d-4853-4a43-a1f1-dc25767a8a1a",
+                    "leftValue": "={{ $json.operation }}",
+                    "rightValue": "list_open",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "LIST_OPEN"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "7450174e-b507-4d5b-8024-c62ea95c61ee",
+                    "leftValue": "={{ $json.operation }}",
+                    "rightValue": "append_event",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "APPEND_EVENT"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "UNSUPPORTED_OPERATION"
+        }
+      },
+      "id": "3aabf9ee-70d5-482f-81ed-699325ad26e0",
+      "name": "Switch Google Sheets Operation",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        -112,
+        288
+      ],
+      "notes": "Current Switch node with explicit rules. Fallback returns an unsupported operation error."
+    },
+    {
+      "parameters": {
+        "jsCode": "/** Return Unsupported Operation */\nconst input = $input.first()?.json ?? {};\n\nreturn [\n  {\n    json: {\n      ok: false,\n      success: false,\n      provider:\n        input.provider ??\n        'google_sheets',\n\n      operation:\n        input.operation ??\n        '',\n\n      status:\n        'unsupported_operation',\n\n      correlation_id:\n        input.correlation_id ??\n        '',\n\n      error:\n        'Unsupported Google Sheets adapter operation.',\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n    },\n  },\n];"
+      },
+      "id": "e22966cb-f41a-487c-9eaf-3b1c74014503",
+      "name": "Return Unsupported Operation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        192,
+        912
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Prepare Create Ticket Row\n *\n * Objetivo:\n * - Normalizar exclusivamente las columnas destinadas a la pestaña Tickets.\n * - Conservar una clave de idempotencia estable.\n * - Evitar tickets incompletos.\n * - Registrar únicamente referencias privadas de evidencias.\n */\n\nconst request =\n  $input.first()?.json ?? {};\n\nconst ticket =\n  request.ticket ?? {};\n\nconst nowIso =\n  new Date().toISOString();\n\n/**\n * Convierte arrays o valores simples en texto separado por \" | \".\n */\nconst toDelimitedString = (value) => {\n  if (Array.isArray(value)) {\n    return value\n      .map((item) => String(item ?? '').trim())\n      .filter(Boolean)\n      .join(' | ');\n  }\n\n  return String(value ?? '').trim();\n};\n\n/**\n * Convierte de forma segura valores booleanos recibidos\n * como boolean, número o texto.\n */\nconst toBoolean = (value) =>\n  value === true ||\n  value === 1 ||\n  value === '1' ||\n  String(value ?? '').toLowerCase() === 'true';\n\n/**\n * Identificador de correlación estable.\n */\nconst correlationId =\n  String(\n    request.correlation_id ??\n    ticket.correlation_id ??\n    request.telegram_update_id ??\n    ticket.telegram_update_id ??\n    ''\n  ).trim();\n\nif (!correlationId) {\n  throw new Error(\n    'Missing correlation_id: cannot prepare ticket row.'\n  );\n}\n\n/**\n * WF05 debe haber generado el ticket_id antes de invocar WF06.\n */\nconst ticketId =\n  String(\n    ticket.ticket_id ??\n    ''\n  ).trim();\n\nif (!ticketId) {\n  throw new Error(\n    'Missing ticket_id: WF05 must generate the ticket identifier before calling WF06.'\n  );\n}\n\n/**\n * Clave de idempotencia:\n * evita crear tickets duplicados cuando n8n reintenta una ejecución.\n */\nconst idempotencyKey =\n  String(\n    ticket.idempotency_key ??\n    request.idempotency_key ??\n    `create:${correlationId}`\n  ).trim();\n\nif (!idempotencyKey) {\n  throw new Error(\n    'Missing idempotency_key: cannot safely upsert the ticket.'\n  );\n}\n\n/**\n * Evidencias privadas.\n * Solo se almacenan IDs o rutas privadas, nunca enlaces públicos.\n */\nconst evidenceRefs =\n  Array.isArray(ticket.evidence_refs)\n    ? ticket.evidence_refs\n    : [];\n\nconst evidenceLinksArray =\n  Array.isArray(ticket.evidence_links)\n    ? ticket.evidence_links\n    : (\n        ticket.evidence_links\n          ? [ticket.evidence_links]\n          : []\n      );\n\nconst evidenceLinks =\n  evidenceLinksArray\n    .map((item) => String(item ?? '').trim())\n    .filter(Boolean);\n\nconst containsPublicEvidenceUrl =\n  evidenceLinks.some(\n    (value) => /^https?:\\/\\//i.test(value)\n  );\n\nif (containsPublicEvidenceUrl) {\n  throw new Error(\n    'Public evidence URLs are not allowed. Store only private Drive IDs or private paths.'\n  );\n}\n\nconst evidenceRefsJson =\n  typeof ticket.evidence_refs_json === 'string' &&\n  ticket.evidence_refs_json.trim()\n    ? ticket.evidence_refs_json\n    : JSON.stringify(evidenceRefs);\n\nconst evidenceCount =\n  Number.isFinite(\n    Number(ticket.evidence_count)\n  )\n    ? Number(ticket.evidence_count)\n    : Math.max(\n        evidenceRefs.length,\n        evidenceLinks.length\n      );\n\nreturn [\n  {\n    json: {\n      ticket_id:\n        ticketId,\n\n      created_at:\n        ticket.created_at ??\n        nowIso,\n\n      updated_at:\n        ticket.updated_at ??\n        nowIso,\n\n      source_channel:\n        ticket.source_channel ??\n        'telegram',\n\n      telegram_chat_id:\n        ticket.telegram_chat_id ??\n        request.telegram_chat_id ??\n        '',\n\n      telegram_user_id:\n        ticket.telegram_user_id ??\n        request.telegram_user_id ??\n        '',\n\n      telegram_username:\n        ticket.telegram_username ??\n        request.telegram_username ??\n        '',\n\n      module:\n        ticket.module ??\n        'UNKNOWN',\n\n      process:\n        ticket.process ??\n        '',\n\n      intent:\n        ticket.intent ??\n        '',\n\n      priority:\n        ticket.priority ??\n        'P3',\n\n      support_level:\n        ticket.support_level ??\n        'N1',\n\n      impact:\n        ticket.impact ??\n        'unknown',\n\n      summary:\n        ticket.summary ??\n        '',\n\n      description:\n        ticket.description ??\n        '',\n\n      probable_cause:\n        ticket.probable_cause ??\n        '',\n\n      missing_data:\n        toDelimitedString(\n          ticket.missing_data\n        ),\n\n      initial_validations:\n        toDelimitedString(\n          ticket.initial_validations\n        ),\n\n      escalation_criteria:\n        ticket.escalation_criteria ??\n        '',\n\n      evidence_count:\n        evidenceCount,\n\n      evidence_links:\n        evidenceLinks.join(' | '),\n\n      evidence_refs_json:\n        evidenceRefsJson,\n\n      status:\n        ticket.status ??\n        'NEW',\n\n      assigned_group:\n        ticket.assigned_group ??\n        '',\n\n      assigned_to:\n        ticket.assigned_to ??\n        '',\n\n      sla_response_minutes:\n        ticket.sla_response_minutes ??\n        '',\n\n      sla_resolution_minutes:\n        ticket.sla_resolution_minutes ??\n        '',\n\n      response_due_at:\n        ticket.response_due_at ??\n        '',\n\n      resolution_due_at:\n        ticket.resolution_due_at ??\n        '',\n\n      first_response_at:\n        ticket.first_response_at ??\n        '',\n\n      resolved_at:\n        ticket.resolved_at ??\n        '',\n\n      resolution_notes:\n        ticket.resolution_notes ??\n        '',\n\n      closed_at:\n        ticket.closed_at ??\n        '',\n\n      last_sla_alert:\n        ticket.last_sla_alert ??\n        '',\n\n      sla_progress_percent:\n        Number(\n          ticket.sla_progress_percent ??\n          0\n        ),\n\n      external_ticket_id:\n        ticket.external_ticket_id ??\n        '',\n\n      external_ticket_url:\n        ticket.external_ticket_url ??\n        '',\n\n      idempotency_key:\n        idempotencyKey,\n\n      correlation_id:\n        correlationId,\n\n      requires_immediate_escalation:\n        toBoolean(\n          ticket.requires_immediate_escalation\n        ),\n    },\n  },\n];"
+      },
+      "id": "367d5f72-396b-4ef3-8c53-3c5e20e47267",
+      "name": "Prepare Create Ticket Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        192,
+        -96
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/** Build Ticket Create Response */\nconst request =\n  $('Validate and Normalize Adapter Request').first()?.json ?? {};\n\nconst prepared =\n  $('Prepare Create Ticket Row').first()?.json ?? {};\n\nconst sheetRow =\n  $input.first()?.json ?? {};\n\nconst ticket = {\n  ...prepared,\n  ...sheetRow,\n};\n\nreturn [\n  {\n    json: {\n      ok: true,\n      success: true,\n      provider:\n        'google_sheets',\n\n      operation:\n        'create',\n\n      status:\n        'ticket_upserted',\n\n      correlation_id:\n        request.correlation_id ?? '',\n\n      internal_ticket_id:\n        ticket.ticket_id ?? '',\n\n      ticket_id:\n        ticket.ticket_id ?? '',\n\n      ticket,\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n\n      manual_test_status:\n        'not_proven_until_n8n_dev_execution',\n    },\n  },\n];"
+      },
+      "id": "bbce4bae-60d6-4c86-a688-190d12b63faa",
+      "name": "Build Ticket Create Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        -96
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Prepare Update Ticket Lookup\n *\n * Recupera el ticket_id y conserva el parche solicitado\n * antes de buscar la fila existente en Google Sheets.\n */\n\nconst request =\n  $input.first()?.json ?? {};\n\nconst ticket =\n  request.ticket ?? {};\n\nconst ticketId =\n  String(\n    ticket.ticket_id ??\n    request.ticket_id ??\n    request.filters?.ticket_id ??\n    ''\n  ).trim();\n\nif (!ticketId) {\n  throw new Error(\n    'Missing ticket_id: update operation requires an existing ticket identifier.'\n  );\n}\n\nreturn [\n  {\n    json: {\n      ...request,\n\n      ticket_id:\n        ticketId,\n\n      correlation_id:\n        request.correlation_id ??\n        ticket.correlation_id ??\n        '',\n\n      update_patch:\n        ticket,\n    },\n  },\n];"
+      },
+      "id": "fca06234-80e6-432c-925d-f5988a854d2d",
+      "name": "Prepare Update Ticket Lookup",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        192,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1iBZCW1knNFFqrT6XR0RTyhT1n7eD7-upme2bVoBVRxI",
+          "mode": "list",
+          "cachedResultName": "SAP_HelpDesk_Autopilot_GoogleSheet",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1iBZCW1knNFFqrT6XR0RTyhT1n7eD7-upme2bVoBVRxI/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1811955866,
+          "mode": "list",
+          "cachedResultName": "Tickets",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1iBZCW1knNFFqrT6XR0RTyhT1n7eD7-upme2bVoBVRxI/edit#gid=1811955866"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "ticket_id",
+              "lookupValue": "={{ $json.ticket_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "38f87a08-f987-47d7-8e4e-16ade84447c7",
+      "name": "Google Sheets Find Ticket for Update",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        96
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "vN413tvGLi1TJCF3",
+          "name": "Google Sheets OAuth2 API"
+        }
+      },
+      "notes": "Manual configuration required: credential, Spreadsheet document and Tickets sheet."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ Boolean($json.ticket_id) }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "62c93521-054d-45be-a8d3-0c8970ff51f0",
+      "name": "Ticket Exists for Update?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        928,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/** Return Update Ticket Not Found */\nconst request =\n  $('Validate and Normalize Adapter Request').first()?.json ?? {};\n\nreturn [\n  {\n    json: {\n      ok: false,\n      success: false,\n      provider:\n        'google_sheets',\n\n      operation:\n        'update',\n\n      status:\n        'ticket_not_found',\n\n      correlation_id:\n        request.correlation_id ?? '',\n\n      ticket_id:\n        request.ticket?.ticket_id ?? '',\n\n      error:\n        'The requested ticket_id was not found. Update was not applied.',\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n    },\n  },\n];"
+      },
+      "id": "108ea18f-d18c-46cd-b7ff-f72f927edd70",
+      "name": "Return Update Ticket Not Found",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1216,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Prepare Update Ticket Row\n *\n * Combina la fila existente con los nuevos datos solicitados.\n */\n\nconst existing =\n  $input.first()?.json ?? {};\n\nconst lookup =\n  $('Prepare Update Ticket Lookup').first()?.json ?? {};\n\nconst patch =\n  lookup.update_patch ?? {};\n\nconst nowIso =\n  new Date().toISOString();\n\nreturn [\n  {\n    json: {\n      ...existing,\n      ...patch,\n\n      ticket_id:\n        existing.ticket_id ??\n        lookup.ticket_id,\n\n      updated_at:\n        nowIso,\n\n      correlation_id:\n        lookup.correlation_id ??\n        existing.correlation_id ??\n        '',\n    },\n  },\n];"
+      },
+      "id": "133b5d9f-e6f0-4936-be3f-715b51994244",
+      "name": "Prepare Update Ticket Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1184,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1iBZCW1knNFFqrT6XR0RTyhT1n7eD7-upme2bVoBVRxI",
+          "mode": "list",
+          "cachedResultName": "SAP_HelpDesk_Autopilot_GoogleSheet",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1iBZCW1knNFFqrT6XR0RTyhT1n7eD7-upme2bVoBVRxI/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1811955866,
+          "mode": "list",
+          "cachedResultName": "Tickets",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1iBZCW1knNFFqrT6XR0RTyhT1n7eD7-upme2bVoBVRxI/edit#gid=1811955866"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ticket_id": "={{ $json.ticket_id }}",
+            "created_at": "={{ $json.created_at }}",
+            "updated_at": "={{ $json.updated_at }}",
+            "source_channel": "={{ $json.source_channel }}",
+            "telegram_chat_id": "={{ $json.telegram_chat_id }}",
+            "telegram_user_id": "={{ $json.telegram_user_id }}",
+            "telegram_username": "={{ $json.telegram_username }}",
+            "module": "={{ $json.module }}",
+            "process": "={{ $json.process }}",
+            "intent": "={{ $json.intent }}",
+            "priority": "={{ $json.priority }}",
+            "support_level": "={{ $json.support_level }}",
+            "impact": "={{ $json.impact}}",
+            "summary": "={{ $json.summary }}",
+            "description": "={{ $json.description }}",
+            "probable_cause": "={{ $json.probable_cause }}",
+            "missing_data": "={{ Array.isArray($json.missing_data) ? $json.missing_data.join(' | ') : ($json.missing_data) }}",
+            "initial_validations": "={{ Array.isArray($json.initial_validations) ? $json.initial_validations.join(' | ') : ($json.initial_validations)}}",
+            "escalation_criteria": "={{ $json.escalation_criteria }}",
+            "evidence_count": "={{ $json.evidence_count }}",
+            "evidence_links": "={{ Array.isArray($json.evidence_links) ? $json.evidence_links.join(' | ') : ($json.evidence_links)}}",
+            "assigned_group": "={{ $json.assigned_group}}",
+            "status": "={{ $json.status}}",
+            "assigned_to": "={{ $json.assigned_to}}",
+            "sla_response_minutes": "={{ $json.sla_response_minutes}}",
+            "sla_resolution_minutes": "={{ $json.sla_resolution_minutes}}",
+            "response_due_at": "={{ $json.response_due_at}}",
+            "resolution_due_at": "={{ $json.resolution_due_at}}",
+            "first_response_at": "={{ $json.first_response_at}}",
+            "resolved_at": "={{ $json.resolved_at}}",
+            "closed_at": "={{ $json.closed_at}}",
+            "last_sla_alert": "={{ $json.last_sla_alert}}",
+            "sla_progress_percent": "={{ $json.sla_progress_percent }}",
+            "external_ticket_id": "={{ $json.external_ticket_id }}",
+            "external_ticket_url": "={{ $json.external_ticket_url}}",
+            "idempotency_key": "={{ $json.idempotency_key }}",
+            "correlation_id": "={{ $json.correlation_id }}",
+            "requires_immediate_escalation": "={{ $json.requires_immediate_escalation}}"
+          },
+          "matchingColumns": [
+            "ticket_id"
+          ],
+          "schema": [
+            {
+              "id": "ticket_id",
+              "displayName": "ticket_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "updated_at",
+              "displayName": "updated_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_channel",
+              "displayName": "source_channel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "telegram_chat_id",
+              "displayName": "telegram_chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "telegram_user_id",
+              "displayName": "telegram_user_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "telegram_username",
+              "displayName": "telegram_username",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "module",
+              "displayName": "module",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "process",
+              "displayName": "process",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "intent",
+              "displayName": "intent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "priority",
+              "displayName": "priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "support_level",
+              "displayName": "support_level",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "impact",
+              "displayName": "impact",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "summary",
+              "displayName": "summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "description",
+              "displayName": "description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "probable_cause",
+              "displayName": "probable_cause",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "missing_data",
+              "displayName": "missing_data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "initial_validations",
+              "displayName": "initial_validations",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "escalation_criteria",
+              "displayName": "escalation_criteria",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "evidence_count",
+              "displayName": "evidence_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "evidence_links",
+              "displayName": "evidence_links",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "evidence_refs_json",
+              "displayName": "evidence_refs_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "assigned_group",
+              "displayName": "assigned_group",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "assigned_to",
+              "displayName": "assigned_to",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sla_response_minutes",
+              "displayName": "sla_response_minutes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sla_resolution_minutes",
+              "displayName": "sla_resolution_minutes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "response_due_at",
+              "displayName": "response_due_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "resolution_due_at",
+              "displayName": "resolution_due_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "first_response_at",
+              "displayName": "first_response_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "resolved_at",
+              "displayName": "resolved_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "resolution_notes",
+              "displayName": "resolution_notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "closed_at",
+              "displayName": "closed_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "last_sla_alert",
+              "displayName": "last_sla_alert",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sla_progress_percent",
+              "displayName": "sla_progress_percent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "external_ticket_id",
+              "displayName": "external_ticket_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "external_ticket_url",
+              "displayName": "external_ticket_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "idempotency_key",
+              "displayName": "idempotency_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "correlation_id",
+              "displayName": "correlation_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "requires_immediate_escalation",
+              "displayName": "requires_immediate_escalation",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "ef5d8540-55a4-4d2b-b25e-a04bf90917de",
+      "name": "Google Sheets Upsert Updated Ticket",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1456,
+        64
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "vN413tvGLi1TJCF3",
+          "name": "Google Sheets OAuth2 API"
+        }
+      },
+      "notes": "Manual configuration required: credential, Spreadsheet document and Tickets sheet. Confirm matching column ticket_id after selecting the sheet."
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Build Ticket Update Response\n *\n * Objetivo:\n * - Confirmar que la actualización produjo una salida válida.\n * - Reconstruir el ticket actualizado.\n * - Devolver un contrato estable hacia WF05.\n * - Mantener las restricciones de seguridad sobre evidencias.\n */\n\nconst request =\n  $('Validate and Normalize Adapter Request').first()?.json ?? {};\n\nconst prepared =\n  $('Prepare Update Ticket Row').first()?.json ?? {};\n\nconst sheetRow =\n  $input.first()?.json ?? {};\n\n/**\n * Verifica que Google Sheets haya emitido algún resultado.\n * Si el nodo anterior devuelve un item vacío, no debe reportarse éxito.\n */\nconst hasPersistenceResult =\n  Object.keys(sheetRow).length > 0;\n\nif (!hasPersistenceResult) {\n  return [\n    {\n      json: {\n        ok: false,\n        success: false,\n\n        provider:\n          'google_sheets',\n\n        operation:\n          'update',\n\n        status:\n          'ticket_update_persistence_result_empty',\n\n        correlation_id:\n          String(\n            request.correlation_id ??\n            prepared.correlation_id ??\n            ''\n          ),\n\n        internal_ticket_id:\n          String(\n            prepared.ticket_id ??\n            request.ticket?.ticket_id ??\n            request.ticket_id ??\n            ''\n          ),\n\n        ticket_id:\n          String(\n            prepared.ticket_id ??\n            request.ticket?.ticket_id ??\n            request.ticket_id ??\n            ''\n          ),\n\n        error:\n          'Google Sheets did not return a persisted ticket row after the update.',\n\n        response_text:\n          'No fue posible confirmar la actualización del ticket. Se requiere revisión técnica.',\n\n        persisted:\n          false,\n\n        send_binary_to_llm:\n          false,\n\n        index_evidence_in_rag:\n          false,\n\n        manual_test_status:\n          'not_proven_until_n8n_dev_execution',\n      },\n    },\n  ];\n}\n\n/**\n * Recupera el ticket_id desde las fuentes disponibles.\n */\nconst ticketId =\n  String(\n    sheetRow.ticket_id ??\n    prepared.ticket_id ??\n    request.ticket?.ticket_id ??\n    request.ticket_id ??\n    ''\n  ).trim();\n\nif (!ticketId) {\n  throw new Error(\n    'Missing ticket_id after Google Sheets update. Review Prepare Update Ticket Row and Google Sheets Upsert Updated Ticket.'\n  );\n}\n\n/**\n * Recupera el identificador de trazabilidad.\n */\nconst correlationId =\n  String(\n    request.correlation_id ??\n    prepared.correlation_id ??\n    sheetRow.correlation_id ??\n    request.ticket?.correlation_id ??\n    ''\n  ).trim();\n\nif (!correlationId) {\n  throw new Error(\n    'Missing correlation_id after ticket update.'\n  );\n}\n\n/**\n * Combina:\n * - datos preparados antes del upsert;\n * - fila persistida devuelta por Google Sheets.\n *\n * sheetRow tiene prioridad porque representa el resultado almacenado.\n */\nconst ticket = {\n  ...prepared,\n  ...sheetRow,\n\n  ticket_id:\n    ticketId,\n\n  correlation_id:\n    correlationId,\n\n  updated_at:\n    sheetRow.updated_at ??\n    prepared.updated_at ??\n    new Date().toISOString(),\n};\n\nconst currentStatus =\n  String(\n    ticket.status ??\n    'UNKNOWN'\n  );\n\nreturn [\n  {\n    json: {\n      ok:\n        true,\n\n      success:\n        true,\n\n      provider:\n        'google_sheets',\n\n      operation:\n        'update',\n\n      status:\n        'ticket_updated',\n\n      correlation_id:\n        correlationId,\n\n      internal_ticket_id:\n        ticketId,\n\n      ticket_id:\n        ticketId,\n\n      current_ticket_status:\n        currentStatus,\n\n      updated_at:\n        ticket.updated_at,\n\n      ticket,\n\n      response_text:\n        `Ticket ${ticketId} actualizado. Estado actual: ${currentStatus}.`,\n\n      persisted:\n        true,\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n\n      manual_test_status:\n        'not_proven_until_n8n_dev_execution',\n    },\n  },\n];"
+      },
+      "id": "94c73a5f-f9cd-4d0e-971f-0f444acbbd27",
+      "name": "Build Ticket Update Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1728,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Prepare Get Ticket Lookup\n *\n * Normaliza el identificador del ticket antes de consultar Google Sheets.\n */\n\nconst request =\n  $input.first()?.json ?? {};\n\nconst ticketId =\n  String(\n    request.filters?.ticket_id ??\n    request.ticket?.ticket_id ??\n    request.ticket_id ??\n    ''\n  ).trim();\n\nconst correlationId =\n  String(\n    request.correlation_id ??\n    request.ticket?.correlation_id ??\n    ''\n  ).trim();\n\nif (!ticketId) {\n  throw new Error(\n    'Missing ticket_id: get operation requires a ticket identifier.'\n  );\n}\n\nreturn [\n  {\n    json: {\n      ...request,\n\n      ticket_id:\n        ticketId,\n\n      correlation_id:\n        correlationId,\n    },\n  },\n];"
+      },
+      "id": "8064ede0-f952-495f-88a2-0453fda3c474",
+      "name": "Prepare Get Ticket Lookup",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        192,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1iBZCW1knNFFqrT6XR0RTyhT1n7eD7-upme2bVoBVRxI",
+          "mode": "list",
+          "cachedResultName": "SAP_HelpDesk_Autopilot_GoogleSheet",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1iBZCW1knNFFqrT6XR0RTyhT1n7eD7-upme2bVoBVRxI/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1811955866,
+          "mode": "list",
+          "cachedResultName": "Tickets",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1iBZCW1knNFFqrT6XR0RTyhT1n7eD7-upme2bVoBVRxI/edit#gid=1811955866"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "ticket_id",
+              "lookupValue": "={{ $json.ticket_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7cc0da56-a0f2-4fdc-9425-5b4a7c74d0b2",
+      "name": "Google Sheets Get Ticket",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        288
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "vN413tvGLi1TJCF3",
+          "name": "Google Sheets OAuth2 API"
+        }
+      },
+      "notes": "Manual configuration required: credential, Spreadsheet document and Tickets sheet."
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Build Ticket Get Response\n *\n * Devuelve un contrato estable cuando el ticket existe.\n */\n\nconst lookup =\n  $('Prepare Get Ticket Lookup').first()?.json ?? {};\n\nconst ticket =\n  $input.first()?.json ?? {};\n\nconst ticketId =\n  String(\n    ticket.ticket_id ??\n    lookup.ticket_id ??\n    ''\n  ).trim();\n\nif (!ticketId) {\n  throw new Error(\n    'Missing ticket_id after Google Sheets lookup.'\n  );\n}\n\nconst correlationId =\n  String(\n    lookup.correlation_id ??\n    ticket.correlation_id ??\n    ''\n  ).trim();\n\nconst currentStatus =\n  String(\n    ticket.status ??\n    'UNKNOWN'\n  );\n\nconst module =\n  String(\n    ticket.module ??\n    'UNKNOWN'\n  );\n\nconst priority =\n  String(\n    ticket.priority ??\n    'UNKNOWN'\n  );\n\nreturn [\n  {\n    json: {\n      ok:\n        true,\n\n      success:\n        true,\n\n      provider:\n        'google_sheets',\n\n      operation:\n        'get',\n\n      status:\n        'ticket_found',\n\n      correlation_id:\n        correlationId,\n\n      internal_ticket_id:\n        ticketId,\n\n      ticket_id:\n        ticketId,\n\n      current_ticket_status:\n        currentStatus,\n\n      ticket,\n\n      response_text:\n        `Ticket ${ticketId}. Estado actual: ${currentStatus}. Módulo: ${module}. Prioridad: ${priority}.`,\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n\n      manual_test_status:\n        'not_proven_until_n8n_dev_execution',\n    },\n  },\n];"
+      },
+      "id": "c4ba7e59-c509-4029-88e6-ee6ebf3c86fa",
+      "name": "Build Ticket Get Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        944,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1iBZCW1knNFFqrT6XR0RTyhT1n7eD7-upme2bVoBVRxI",
+          "mode": "list",
+          "cachedResultName": "SAP_HelpDesk_Autopilot_GoogleSheet",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1iBZCW1knNFFqrT6XR0RTyhT1n7eD7-upme2bVoBVRxI/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1811955866,
+          "mode": "list",
+          "cachedResultName": "Tickets",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1iBZCW1knNFFqrT6XR0RTyhT1n7eD7-upme2bVoBVRxI/edit#gid=1811955866"
+        },
+        "options": {}
+      },
+      "id": "b3aa6239-0d81-4a8d-8358-4279417d8dfe",
+      "name": "Google Sheets Read Tickets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        192,
+        496
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "vN413tvGLi1TJCF3",
+          "name": "Google Sheets OAuth2 API"
+        }
+      },
+      "notes": "Manual configuration required: credential, Spreadsheet document and Tickets sheet."
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Build List Open Tickets Response\n *\n * Filters terminal states and optionally applies requester/module/group scope.\n */\nconst request =\n  $('Validate and Normalize Adapter Request').first()?.json ?? {};\n\nconst filters =\n  request.filters ??\n  {};\n\nconst terminalStatuses = new Set([\n  'RESOLVED',\n  'CLOSED',\n  'CANCELLED',\n]);\n\nconst rows =\n  $input\n    .all()\n    .map((item) => item.json ?? {})\n    .filter((row) => Boolean(row.ticket_id));\n\nconst tickets =\n  rows.filter((row) => {\n    const status =\n      String(row.status ?? '')\n        .trim()\n        .toUpperCase();\n\n    if (terminalStatuses.has(status)) {\n      return false;\n    }\n\n    if (\n      filters.telegram_user_id &&\n      String(row.telegram_user_id ?? '') !==\n      String(filters.telegram_user_id)\n    ) {\n      return false;\n    }\n\n    if (\n      filters.module &&\n      String(row.module ?? '').toUpperCase() !==\n      String(filters.module).toUpperCase()\n    ) {\n      return false;\n    }\n\n    if (\n      filters.assigned_group &&\n      String(row.assigned_group ?? '') !==\n      String(filters.assigned_group)\n    ) {\n      return false;\n    }\n\n    return true;\n  });\n\nreturn [\n  {\n    json: {\n      ok: true,\n      success: true,\n      provider:\n        'google_sheets',\n\n      operation:\n        'list_open',\n\n      status:\n        'open_tickets_listed',\n\n      correlation_id:\n        request.correlation_id ?? '',\n\n      count:\n        tickets.length,\n\n      tickets,\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n\n      manual_test_status:\n        'not_proven_until_n8n_dev_execution',\n    },\n  },\n];"
+      },
+      "id": "036c1343-8a34-4b33-b715-cba6f84bcb75",
+      "name": "Build List Open Tickets Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        496
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Prepare Ticket Event Row\n *\n * Objetivo:\n * - Preparar exclusivamente las columnas destinadas a Ticket_Events.\n * - Generar un event_id determinístico para evitar duplicados.\n * - Bloquear enlaces públicos de evidencia.\n */\n\nconst request =\n  $input.first()?.json ?? {};\n\nconst ticket =\n  request.ticket ?? {};\n\nconst nowIso =\n  new Date().toISOString();\n\nconst toSafeText = (value) =>\n  String(value ?? '').trim();\n\n/**\n * Hash liviano y determinístico.\n * Permite generar el mismo event_id para el mismo evento lógico.\n */\nconst stableHash = (value) => {\n  let hash = 2166136261;\n\n  for (const char of String(value)) {\n    hash ^= char.charCodeAt(0);\n    hash = Math.imul(hash, 16777619);\n  }\n\n  return (hash >>> 0)\n    .toString(16)\n    .toUpperCase()\n    .padStart(8, '0');\n};\n\nconst correlationId =\n  toSafeText(\n    request.correlation_id ??\n    ticket.correlation_id ??\n    request.telegram_update_id ??\n    ''\n  );\n\nif (!correlationId) {\n  throw new Error(\n    'Missing correlation_id: cannot prepare Ticket_Events row.'\n  );\n}\n\nconst ticketId =\n  toSafeText(\n    ticket.ticket_id ??\n    request.ticket_id ??\n    request.internal_ticket_id ??\n    ''\n  );\n\nif (!ticketId) {\n  throw new Error(\n    'Missing ticket_id: Ticket_Events requires an existing ticket identifier.'\n  );\n}\n\nconst eventType =\n  toSafeText(\n    ticket.event_type ??\n    request.event_type ??\n    (\n      request.operation === 'append_event'\n        ? 'ticket_event'\n        : 'ticket_updated'\n    )\n  );\n\nconst previousStatus =\n  toSafeText(\n    ticket.previous_status ??\n    request.previous_status ??\n    ''\n  );\n\nconst newStatus =\n  toSafeText(\n    ticket.new_status ??\n    ticket.status ??\n    request.new_status ??\n    request.status ??\n    ''\n  );\n\nconst actor =\n  toSafeText(\n    ticket.actor ??\n    request.actor ??\n    (\n      ticket.telegram_user_id\n        ? `telegram:${ticket.telegram_user_id}`\n        : 'system'\n    )\n  );\n\nconst evidenceLink =\n  toSafeText(\n    ticket.evidence_link ??\n    request.evidence_link ??\n    ''\n  );\n\nif (/^https?:\\/\\//i.test(evidenceLink)) {\n  throw new Error(\n    'Public evidence URLs are not allowed in Ticket_Events. Use a private Drive ID or private path.'\n  );\n}\n\n/**\n * Prioriza event_id recibido desde WF05.\n * Si falta, genera uno estable a partir del evento lógico.\n */\nconst eventSeed = [\n  ticketId,\n  correlationId,\n  eventType,\n  previousStatus,\n  newStatus,\n].join('|');\n\nconst eventId =\n  toSafeText(\n    ticket.event_id ??\n    request.event_id ??\n    `EVT-${ticketId}-${stableHash(eventSeed)}`\n  );\n\nreturn [\n  {\n    json: {\n      event_id:\n        eventId,\n\n      timestamp:\n        ticket.timestamp ??\n        request.timestamp ??\n        nowIso,\n\n      ticket_id:\n        ticketId,\n\n      event_type:\n        eventType,\n\n      previous_status:\n        previousStatus,\n\n      new_status:\n        newStatus,\n\n      actor,\n\n      comment:\n        toSafeText(\n          ticket.comment ??\n          request.comment ??\n          'Evento registrado por SAP HelpDesk Autopilot'\n        ),\n\n      evidence_link:\n        evidenceLink,\n\n      correlation_id:\n        correlationId,\n    },\n  },\n];"
+      },
+      "id": "8ecdb562-ba1c-4927-a1e1-19c79520708f",
+      "name": "Prepare Ticket Event Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        192,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1iBZCW1knNFFqrT6XR0RTyhT1n7eD7-upme2bVoBVRxI",
+          "mode": "list",
+          "cachedResultName": "SAP_HelpDesk_Autopilot_GoogleSheet",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1iBZCW1knNFFqrT6XR0RTyhT1n7eD7-upme2bVoBVRxI/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1200843108,
+          "mode": "list",
+          "cachedResultName": "Ticket_Events",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1iBZCW1knNFFqrT6XR0RTyhT1n7eD7-upme2bVoBVRxI/edit#gid=1200843108"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "event_id": "={{ $json.event_id }}",
+            "timestamp": "={{ $json.timestamp }}",
+            "ticket_id": "={{ $json.ticket_id }}",
+            "event_type": "={{ $json.event_type }}",
+            "previous_status": "={{ $json.previous_status}}",
+            "new_status": "={{ $json.new_status}}",
+            "actor": "={{ $json.actor }}",
+            "comment": "={{ $json.comment }}",
+            "evidence_refs_json": "={{ $json.evidence_link }}",
+            "correlation_id": "={{ $json.correlation_id }}"
+          },
+          "matchingColumns": [
+            "event_id"
+          ],
+          "schema": [
+            {
+              "id": "event_id",
+              "displayName": "event_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ticket_id",
+              "displayName": "ticket_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "event_type",
+              "displayName": "event_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "previous_status",
+              "displayName": "previous_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "new_status",
+              "displayName": "new_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "actor",
+              "displayName": "actor",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "comment",
+              "displayName": "comment",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "evidence_refs_json",
+              "displayName": "evidence_refs_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "correlation_id",
+              "displayName": "correlation_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "idempotency_key",
+              "displayName": "idempotency_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "bd682d2e-59d7-4a08-a899-1abd36a6a4c7",
+      "name": "Google Sheets Upsert Ticket Event",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        688
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "vN413tvGLi1TJCF3",
+          "name": "Google Sheets OAuth2 API"
+        }
+      },
+      "notes": "Manual configuration required: credential, Spreadsheet document and Ticket_Events sheet. Confirm matching column event_id after selecting the sheet."
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Build Ticket Event Response\n *\n * Confirma el registro idempotente del evento.\n */\n\nconst prepared =\n  $('Prepare Ticket Event Row').first()?.json ?? {};\n\nconst sheetRow =\n  $input.first()?.json ?? {};\n\nconst eventId =\n  String(\n    sheetRow.event_id ??\n    prepared.event_id ??\n    ''\n  ).trim();\n\nconst ticketId =\n  String(\n    sheetRow.ticket_id ??\n    prepared.ticket_id ??\n    ''\n  ).trim();\n\nconst correlationId =\n  String(\n    sheetRow.correlation_id ??\n    prepared.correlation_id ??\n    ''\n  ).trim();\n\nif (!eventId || !ticketId) {\n  throw new Error(\n    'Ticket event persistence result is incomplete. Review Google Sheets Upsert Ticket Event.'\n  );\n}\n\nreturn [\n  {\n    json: {\n      ok:\n        true,\n\n      success:\n        true,\n\n      provider:\n        'google_sheets',\n\n      operation:\n        'append_event',\n\n      status:\n        'ticket_event_persisted',\n\n      event_id:\n        eventId,\n\n      ticket_id:\n        ticketId,\n\n      internal_ticket_id:\n        ticketId,\n\n      correlation_id:\n        correlationId,\n\n      event:\n        {\n          ...prepared,\n          ...sheetRow,\n        },\n\n      persisted:\n        true,\n\n      send_binary_to_llm:\n        false,\n\n      index_evidence_in_rag:\n        false,\n\n      manual_test_status:\n        'not_proven_until_n8n_dev_execution',\n    },\n  },\n];"
+      },
+      "id": "846ee622-9b29-4977-95bc-47c05272eb59",
+      "name": "Build Ticket Event Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1iBZCW1knNFFqrT6XR0RTyhT1n7eD7-upme2bVoBVRxI",
+          "mode": "list",
+          "cachedResultName": "SAP_HelpDesk_Autopilot_GoogleSheet",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1iBZCW1knNFFqrT6XR0RTyhT1n7eD7-upme2bVoBVRxI/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1811955866,
+          "mode": "list",
+          "cachedResultName": "Tickets",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1iBZCW1knNFFqrT6XR0RTyhT1n7eD7-upme2bVoBVRxI/edit#gid=1811955866"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ticket_id": "={{ $json.ticket_id }}",
+            "idempotency_key": "={{ $json.idempotency_key }}",
+            "created_at": "={{ $json.created_at }}",
+            "updated_at": "={{ $json.updated_at }}",
+            "source_channel": "={{ $json.source_channel}}",
+            "telegram_chat_id": "={{ $json.telegram_chat_id }}",
+            "telegram_user_id": "={{ $json.telegram_user_id }}",
+            "telegram_username": "={{ $json.telegram_username }}",
+            "module": "={{ $json.module }}",
+            "process": "={{ $json.process }}",
+            "intent": "={{ $json.intent }}",
+            "priority": "={{ $json.priority }}",
+            "support_level": "={{ $json.support_level }}",
+            "impact": "={{ $json.impact }}",
+            "summary": "={{ $json.summary }}",
+            "description": "={{ $json.description }}",
+            "probable_cause": "={{ $json.probable_cause }}",
+            "missing_data": "={{ Array.isArray($json.missing_data) ? $json.missing_data.join(' | ') : ($json.missing_data) }}",
+            "initial_validations": "={{ Array.isArray($json.initial_validations) ? $json.initial_validations.join(' | ') : ($json.initial_validations) }}",
+            "escalation_criteria": "={{ $json.escalation_criteria }}",
+            "evidence_count": "={{ $json.evidence_count }}",
+            "evidence_links": "={{ Array.isArray($json.evidence_links) ? $json.evidence_links.join(' | ') : ($json.evidence_links)}}",
+            "evidence_refs_json": "={{ $json.assigned_group }}",
+            "status": "={{ $json.status }}",
+            "assigned_group": "={{ $json.assigned_group }}",
+            "assigned_to": "={{ $json.assigned_to }}",
+            "sla_response_minutes": "={{ $json.sla_response_minutes }}",
+            "sla_resolution_minutes": "={{ $json.sla_resolution_minutes }}",
+            "response_due_at": "={{ $json.response_due_at }}",
+            "resolution_due_at": "={{ $json.resolution_due_at }}",
+            "first_response_at": "={{ $json.first_response_at }}",
+            "resolved_at": "={{ $json.resolved_at }}",
+            "resolution_notes": "={{ $json.resolution_notes }}",
+            "closed_at": "={{ $json.closed_at }}",
+            "last_sla_alert": "={{ $json.last_sla_alert }}",
+            "sla_progress_percent": "={{ $json.sla_progress_percent }}",
+            "external_ticket_id": "={{ $json.external_ticket_id }}",
+            "external_ticket_url": "={{ $json.external_ticket_url }}",
+            "requires_immediate_escalation": "={{ $json.requires_immediate_escalation }}",
+            "correlation_id": "={{ $json.correlation_id }}"
+          },
+          "matchingColumns": [
+            "idempotency_key"
+          ],
+          "schema": [
+            {
+              "id": "ticket_id",
+              "displayName": "ticket_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "updated_at",
+              "displayName": "updated_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_channel",
+              "displayName": "source_channel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "telegram_chat_id",
+              "displayName": "telegram_chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "telegram_user_id",
+              "displayName": "telegram_user_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "telegram_username",
+              "displayName": "telegram_username",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "module",
+              "displayName": "module",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "process",
+              "displayName": "process",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "intent",
+              "displayName": "intent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "priority",
+              "displayName": "priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "support_level",
+              "displayName": "support_level",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "impact",
+              "displayName": "impact",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "summary",
+              "displayName": "summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "description",
+              "displayName": "description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "probable_cause",
+              "displayName": "probable_cause",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "missing_data",
+              "displayName": "missing_data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "initial_validations",
+              "displayName": "initial_validations",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "escalation_criteria",
+              "displayName": "escalation_criteria",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "evidence_count",
+              "displayName": "evidence_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "evidence_links",
+              "displayName": "evidence_links",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "evidence_refs_json",
+              "displayName": "evidence_refs_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "assigned_group",
+              "displayName": "assigned_group",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "assigned_to",
+              "displayName": "assigned_to",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sla_response_minutes",
+              "displayName": "sla_response_minutes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sla_resolution_minutes",
+              "displayName": "sla_resolution_minutes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "response_due_at",
+              "displayName": "response_due_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "resolution_due_at",
+              "displayName": "resolution_due_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "first_response_at",
+              "displayName": "first_response_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "resolved_at",
+              "displayName": "resolved_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "resolution_notes",
+              "displayName": "resolution_notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "closed_at",
+              "displayName": "closed_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "last_sla_alert",
+              "displayName": "last_sla_alert",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sla_progress_percent",
+              "displayName": "sla_progress_percent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "external_ticket_id",
+              "displayName": "external_ticket_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "external_ticket_url",
+              "displayName": "external_ticket_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "idempotency_key",
+              "displayName": "idempotency_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "correlation_id",
+              "displayName": "correlation_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "requires_immediate_escalation",
+              "displayName": "requires_immediate_escalation",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        -96
+      ],
+      "id": "8a4b63d1-3fb6-4a5a-8bc8-1c9e03930f65",
+      "name": "Google Sheets Upsert Created Ticket",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "vN413tvGLi1TJCF3",
+          "name": "Google Sheets OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "37e13003-5760-471d-ae28-dbe48da255be",
+              "leftValue": "={{ Boolean($json.ticket_id) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        656,
+        288
+      ],
+      "id": "d121051d-db16-4bcc-8be9-01640d6e272e",
+      "name": "Ticket Found?"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{\n  {\n    ok: false,\n    success: false,\n    provider: 'google_sheets',\n    operation: 'get',\n    status: 'ticket_not_found',\n    correlation_id:\n      $('Prepare Get Ticket Lookup').first().json.correlation_id || '',\n    ticket_id:\n      $('Prepare Get Ticket Lookup').first().json.ticket_id || '',\n    response_text:\n      'No encontré el ticket solicitado. Verifica el código e inténtalo nuevamente.',\n    send_binary_to_llm: false,\n    index_evidence_in_rag: false\n  }\n}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        960,
+        464
+      ],
+      "id": "1aa1e3a6-60cc-43c2-b667-811b9f90297e",
+      "name": "Return Ticket Not Found"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Execute Sub-workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Validate and Normalize Adapter Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate and Normalize Adapter Request": {
+      "main": [
+        [
+          {
+            "node": "Request Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request Valid?": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets Provider Enabled?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Adapter Validation Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets Provider Enabled?": {
+      "main": [
+        [
+          {
+            "node": "Switch Google Sheets Operation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Future ITSM Disabled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch Google Sheets Operation": {
+      "main": [
+        [
+          {
+            "node": "Prepare Create Ticket Row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Update Ticket Lookup",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Get Ticket Lookup",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Google Sheets Read Tickets",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Ticket Event Row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Unsupported Operation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Create Ticket Row": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets Upsert Created Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Update Ticket Lookup": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets Find Ticket for Update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets Find Ticket for Update": {
+      "main": [
+        [
+          {
+            "node": "Ticket Exists for Update?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ticket Exists for Update?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Update Ticket Row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Update Ticket Not Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Update Ticket Row": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets Upsert Updated Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets Upsert Updated Ticket": {
+      "main": [
+        [
+          {
+            "node": "Build Ticket Update Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Get Ticket Lookup": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets Get Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets Get Ticket": {
+      "main": [
+        [
+          {
+            "node": "Ticket Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets Read Tickets": {
+      "main": [
+        [
+          {
+            "node": "Build List Open Tickets Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Ticket Event Row": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets Upsert Ticket Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets Upsert Ticket Event": {
+      "main": [
+        [
+          {
+            "node": "Build Ticket Event Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets Upsert Created Ticket": {
+      "main": [
+        [
+          {
+            "node": "Build Ticket Create Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ticket Found?": {
+      "main": [
+        [
+          {
+            "node": "Build Ticket Get Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Ticket Not Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "5daedc39-5dd6-4757-883a-4a5923c4e2ee",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "b692ccab08a10f53bd270e05e8212c4097c8c57097cdaa07956e48d62f7fa2b4"
+  },
+  "nodeGroups": [],
+  "id": "5GxA2chffCL2kcxC",
+  "tags": []
+}

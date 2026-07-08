@@ -1,0 +1,1613 @@
+{
+  "name": "WF10_KB_Governance_Curation",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      },
+      "id": "28e60e84-c25a-4f5b-af1f-225c828a574a",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -2000,
+        464
+      ],
+      "notesInFlow": true,
+      "notes": "Ejecución automática cada 6 horas."
+    },
+    {
+      "parameters": {},
+      "id": "e56c516d-a6bd-4382-93fe-a2f6b85b1031",
+      "name": "Manual Trigger for Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1984,
+        720
+      ],
+      "notesInFlow": true,
+      "notes": "Usar para pruebas controladas antes de activar el schedule."
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1cyonBHAxWt1dJe85DD5O4BymABV0_OPmKWBbkj4DaT8",
+          "mode": "list",
+          "cachedResultName": "KB_Admin_Control",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1cyonBHAxWt1dJe85DD5O4BymABV0_OPmKWBbkj4DaT8/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Feedback",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1cyonBHAxWt1dJe85DD5O4BymABV0_OPmKWBbkj4DaT8/edit#gid=0"
+        },
+        "options": {}
+      },
+      "id": "0b4cb0ad-0cfe-469e-98e4-80ccbca723d8",
+      "name": "Load Feedback Rows",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -1680,
+        320
+      ],
+      "alwaysOutputData": true,
+      "notesInFlow": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "vN413tvGLi1TJCF3",
+          "name": "Google Sheets OAuth2 API"
+        }
+      },
+      "notes": "Lee Feedback completo. El filtrado needs_kb_update se realiza en código para tolerar TRUE/true/1."
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = items\n  .map(item => item.json || {})\n  .filter(row => Object.keys(row).length > 0);\n\nreturn [{\n  json: {\n    feedback: rows,\n    feedback_rows_loaded: rows.length,\n    generated_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "e089e3e5-f5f6-46a8-b409-066dc181e22f",
+      "name": "Aggregate Feedback Batch",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1440,
+        320
+      ],
+      "notesInFlow": true,
+      "notes": "Convierte las filas de Feedback en un único lote para evitar ejecuciones repetidas del siguiente nodo."
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1cyonBHAxWt1dJe85DD5O4BymABV0_OPmKWBbkj4DaT8",
+          "mode": "list",
+          "cachedResultName": "KB_Admin_Control",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1cyonBHAxWt1dJe85DD5O4BymABV0_OPmKWBbkj4DaT8/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 2024128660,
+          "mode": "list",
+          "cachedResultName": "Tickets",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1cyonBHAxWt1dJe85DD5O4BymABV0_OPmKWBbkj4DaT8/edit#gid=2024128660"
+        },
+        "options": {}
+      },
+      "id": "c23f8457-72ea-4254-bcfc-bff14ad67946",
+      "name": "Load Ticket Context Rows",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -1200,
+        320
+      ],
+      "alwaysOutputData": true,
+      "notesInFlow": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "vN413tvGLi1TJCF3",
+          "name": "Google Sheets OAuth2 API"
+        }
+      },
+      "notes": "Lee Tickets completo una vez por ejecución. El cruce se realiza por ticket_id en código."
+    },
+    {
+      "parameters": {
+        "jsCode": "const feedbackBatch = $('Aggregate Feedback Batch').first().json || {};\nconst tickets = items\n  .map(item => item.json || {})\n  .filter(row => Object.keys(row).length > 0);\n\nreturn [{\n  json: {\n    feedback: Array.isArray(feedbackBatch.feedback) ? feedbackBatch.feedback : [],\n    tickets,\n    feedback_rows_loaded: Number(feedbackBatch.feedback_rows_loaded || 0),\n    ticket_rows_loaded: tickets.length,\n    generated_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "c761c68c-897d-4f6d-9c59-c112650d9245",
+      "name": "Aggregate Ticket Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -960,
+        320
+      ],
+      "notesInFlow": true,
+      "notes": "Conserva Feedback y Tickets en un lote único."
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "18pE_pJK8JBBNNKLTBEum682ckshJ1eEwyI1LmyBZXbk",
+          "mode": "list",
+          "cachedResultName": "KB_Admin_Control",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/18pE_pJK8JBBNNKLTBEum682ckshJ1eEwyI1LmyBZXbk/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 576541068,
+          "mode": "list",
+          "cachedResultName": "KB_Curation_Queue",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/18pE_pJK8JBBNNKLTBEum682ckshJ1eEwyI1LmyBZXbk/edit#gid=576541068"
+        },
+        "options": {}
+      },
+      "id": "fe6f22e2-723d-4a22-9943-2e62d2bd77cf",
+      "name": "Load Existing Curation Queue",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -720,
+        320
+      ],
+      "alwaysOutputData": true,
+      "notesInFlow": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "vN413tvGLi1TJCF3",
+          "name": "Google Sheets OAuth2 API"
+        }
+      },
+      "notes": "Lee la cola para impedir que el mismo conjunto de tickets genere nuevamente el mismo borrador."
+    },
+    {
+      "parameters": {
+        "jsCode": "const batch = $('Aggregate Ticket Context').first().json || {};\nconst feedback = Array.isArray(batch.feedback) ? batch.feedback : [];\nconst tickets = Array.isArray(batch.tickets) ? batch.tickets : [];\nconst queueRows = items\n  .map(item => item.json || {})\n  .filter(row => Object.keys(row).length > 0);\n\nconst truthy = value => {\n  if (value === true || value === 1) return true;\n  const normalized = String(value ?? '').trim().toLowerCase();\n  return ['true', '1', 'yes', 'si', 'sí', 'x'].includes(normalized);\n};\n\nconst clean = value => String(value ?? '').trim();\nconst normalizeKey = value => clean(value)\n  .toLowerCase()\n  .normalize('NFD')\n  .replace(/[\\u0300-\\u036f]/g, '')\n  .replace(/[^a-z0-9]+/g, '-')\n  .replace(/^-+|-+$/g, '')\n  .slice(0, 50) || 'general';\n\nconst simpleHash = value => {\n  let hash = 2166136261;\n  for (let i = 0; i < value.length; i++) {\n    hash ^= value.charCodeAt(i);\n    hash = Math.imul(hash, 16777619);\n  }\n  return (hash >>> 0).toString(16).padStart(8, '0');\n};\n\nconst ticketById = new Map();\nfor (const ticket of tickets) {\n  const ticketId = clean(ticket.ticket_id || ticket.case_id || ticket.id);\n  if (ticketId) ticketById.set(ticketId, ticket);\n}\n\nconst existingKeys = new Set(\n  queueRows\n    .map(row => clean(row.candidate_key))\n    .filter(Boolean)\n);\n\nconst groups = new Map();\n\nfor (const feedbackRow of feedback) {\n  if (!truthy(feedbackRow.needs_kb_update)) continue;\n  if (truthy(feedbackRow.user_evidence) || clean(feedbackRow.source_type).toLowerCase() === 'user_evidence') continue;\n\n  const ticketId = clean(feedbackRow.ticket_id || feedbackRow.case_id);\n  const ticket = ticketById.get(ticketId) || {};\n\n  if (truthy(ticket.user_evidence) || clean(ticket.source_type).toLowerCase() === 'user_evidence') continue;\n\n  const module = clean(feedbackRow.module || feedbackRow.classified_module || ticket.module || ticket.classified_module || 'CROSS').toUpperCase();\n  const process = clean(feedbackRow.process || feedbackRow.intent || ticket.process || ticket.intent || 'general');\n  const groupKey = `${module}:${process}`;\n\n  const group = groups.get(groupKey) || {\n    module,\n    process,\n    recurrence_count: 0,\n    ticket_ids: [],\n    ratings: [],\n    sanitized_observations: []\n  };\n\n  group.recurrence_count += 1;\n  if (ticketId) group.ticket_ids.push(ticketId);\n\n  const rating = Number(feedbackRow.rating);\n  if (Number.isFinite(rating)) group.ratings.push(rating);\n\n  // Solo información sanitizada: el comentario libre original no se envía al LLM.\n  const sanitizedObservation = clean(\n    feedbackRow.sanitized_comment ||\n    feedbackRow.redacted_comment ||\n    ticket.sanitized_summary ||\n    ticket.problem_summary ||\n    'Caso recurrente marcado para revisión de base de conocimiento.'\n  );\n\n  if (sanitizedObservation) group.sanitized_observations.push(sanitizedObservation.slice(0, 600));\n  groups.set(groupKey, group);\n}\n\nconst output = [];\n\nfor (const group of groups.values()) {\n  const ticketIds = [...new Set(group.ticket_ids)].sort();\n  const observations = [...new Set(group.sanitized_observations)].slice(0, 12);\n  const minRating = group.ratings.length ? Math.min(...group.ratings) : '';\n\n  const qualifies = group.recurrence_count >= 2 || group.ratings.some(rating => rating <= 3);\n  if (!qualifies) continue;\n\n  const fingerprintBase = ticketIds.length\n    ? ticketIds.join('|')\n    : `${group.module}|${group.process}|${group.recurrence_count}|${observations.join('|')}`;\n\n  const candidateKey = `KB-${normalizeKey(group.module)}-${normalizeKey(group.process)}-${simpleHash(fingerprintBase)}`;\n  if (existingKeys.has(candidateKey)) continue;\n\n  output.push({\n    json: {\n      ok: true,\n      status: 'kb_candidate_grouped',\n      candidate_key: candidateKey,\n      module: group.module,\n      process: group.process,\n      recurrence_count: group.recurrence_count,\n      ticket_ids: ticketIds,\n      ratings: group.ratings,\n      min_rating: minRating,\n      sanitized_observations: observations,\n      send_binary_to_llm: false,\n      index_evidence_in_rag: false\n    }\n  });\n}\n\nreturn output.length\n  ? output\n  : [{\n      json: {\n        ok: true,\n        status: 'no_kb_candidates',\n        message: 'No hay candidatos nuevos: no se detectaron recurrencias suficientes o ya existe un borrador para el mismo conjunto de tickets.',\n        send_binary_to_llm: false,\n        index_evidence_in_rag: false\n      }\n    }];"
+      },
+      "id": "a603b952-0542-44d2-83d5-f0878ac3c9d6",
+      "name": "Group New Recurring Cases",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -480,
+        320
+      ],
+      "notesInFlow": true,
+      "notes": "Agrupa recurrencias, elimina evidencia de usuario y evita duplicados mediante candidate_key estable."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "a01165e4-95f7-4de3-bc62-d226a4e138a2",
+              "leftValue": "={{ $json.status === 'kb_candidate_grouped' && !!$json.candidate_key }}",
+              "rightValue": "=",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "12e49561-93dc-4934-a6c9-f9a30f325658",
+      "name": "New Candidates Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -240,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ 'Actúa como analista de conocimiento SAP HelpDesk. Genera un borrador INTERNO para revisión humana. No inventes transacciones, credenciales, IDs, configuraciones ni ejecuciones SAP. No incluyas datos personales. Usa únicamente las observaciones sanitizadas. candidate_key: ' + $json.candidate_key + '. Módulo: ' + $json.module + '. Proceso: ' + $json.process + '. Tickets de referencia interna: ' + ($json.ticket_ids || []).join(', ') + '. Observaciones sanitizadas: ' + ($json.sanitized_observations || []).join(' | ') + '. La respuesta debe proponer una resolución guiada prudente, pasos de validación y limitaciones.' }}",
+        "hasOutputParser": true
+      },
+      "id": "c040b7e6-c0f0-4be3-8423-18c72c8d118b",
+      "name": "Generate Internal KB Draft",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        0,
+        240
+      ],
+      "notesInFlow": true,
+      "notes": "Genera solo un borrador. Nunca publica directamente."
+    },
+    {
+      "parameters": {
+        "options": {
+          "temperature": 1
+        }
+      },
+      "id": "31a09f59-993f-456d-8179-bde2fa52d74d",
+      "name": "OpenAI Chat Model Governance",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "gmjwdKI9W4Jr8tKF",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\"title\": \"KB draft title\", \"module\": \"FI|MM|SD|ECP|CROSS\", \"process\": \"Business process or intent\", \"problem\": \"Sanitized problem summary\", \"guided_resolution\": \"Safe guided answer without SAP execution\", \"validation_steps\": [\"Validation step 1\", \"Validation step 2\"], \"limitations\": [\"Limitation or escalation condition\"], \"required_human_review\": true}"
+      },
+      "id": "3f0f24ad-233c-4e4e-b76f-5c464b222c11",
+      "name": "Structured Output Parser Governance",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const candidates = $('Group New Recurring Cases')\n  .all()\n  .map(item => item.json || {})\n  .filter(row => row.status === 'kb_candidate_grouped');\n\nreturn items.map((item, index) => {\n  const candidate = candidates[index] || {};\n  let draft = item.json?.output ?? item.json?.text ?? item.json ?? {};\n\n  if (typeof draft === 'string') {\n    try {\n      draft = JSON.parse(draft);\n    } catch {\n      draft = { guided_resolution: draft };\n    }\n  }\n\n  return {\n    json: {\n      ...candidate,\n      draft,\n      draft_generated_at: new Date().toISOString()\n    }\n  };\n});"
+      },
+      "id": "e145a34a-10ae-4d3d-9443-a6d318d77a9b",
+      "name": "Merge Draft With Candidate Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        304,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const validItems = items\n  .map(item => item.json || {})\n  .filter(j => j.status === 'kb_candidate_grouped' && j.candidate_key);\n\nif (!validItems.length) {\n  return [];\n}\n\nreturn validItems.map(j => {\n  const draft = j.draft || {};\n  const now = new Date().toISOString();\n\n  return {\n    json: {\n      candidate_key: j.candidate_key,\n      created_at: j.created_at || now,\n      updated_at: now,\n      module: j.module || draft.module || 'CROSS',\n      process: j.process || draft.process || 'general',\n      ticket_ids: JSON.stringify(j.ticket_ids || []),\n      recurrence_count: j.recurrence_count || 0,\n      min_rating: j.min_rating ?? '',\n      sanitized_observations: JSON.stringify(j.sanitized_observations || []),\n      draft_title: draft.title || '',\n      draft_problem: draft.problem || '',\n      draft_guided_resolution: draft.guided_resolution || '',\n      draft_validation_steps: JSON.stringify(draft.validation_steps || []),\n      draft_limitations: JSON.stringify(draft.limitations || []),\n      required_human_review: true,\n      semantic_review_status: 'pending',\n      approved_for_ingestion: false,\n      approved_source_drive_file_id: '',\n      approved_source_file_name: '',\n      approved_source_mime_type: 'text/markdown',\n      approved_version: '',\n      approved_by: '',\n      approved_at: '',\n      ingestion_status: 'draft_pending_review',\n      wf01_status: '',\n      wf01_publication_id: '',\n      wf01_manifest_file_id: '',\n      wf01_manifest_file_name: '',\n      ingested_at: '',\n      last_error: '',\n      send_binary_to_llm: false,\n      index_evidence_in_rag: false\n    }\n  };\n});"
+      },
+      "id": "22e8b6c8-5000-4478-a566-a9dc3d2086fc",
+      "name": "Prepare Curation Queue Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        544,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "18pE_pJK8JBBNNKLTBEum682ckshJ1eEwyI1LmyBZXbk",
+          "mode": "list",
+          "cachedResultName": "KB_Admin_Control",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/18pE_pJK8JBBNNKLTBEum682ckshJ1eEwyI1LmyBZXbk/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "KB_Curation_Queue",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "candidate_key": "={{ $json.candidate_key }}",
+            "created_at": "={{ $json.created_at }}",
+            "updated_at": "={{ $json.updated_at }}",
+            "module": "={{ $json.module }}",
+            "process": "={{ $json.process }}",
+            "ticket_ids": "={{ $json.ticket_ids }}",
+            "recurrence_count": "={{ $json.recurrence_count }}",
+            "min_rating": "={{ $json.min_rating }}",
+            "sanitized_observations": "={{ $json.sanitized_observations }}",
+            "draft_title": "={{ $json.draft_title }}",
+            "draft_problem": "={{ $json.draft_problem }}",
+            "draft_guided_resolution": "={{ $json.draft_guided_resolution }}",
+            "draft_validation_steps": "={{ $json.draft_validation_steps }}",
+            "draft_limitations": "={{ $json.draft_limitations }}",
+            "required_human_review": "={{ $json.required_human_review }}",
+            "semantic_review_status": "={{ $json.semantic_review_status }}",
+            "approved_for_ingestion": "={{ $json.approved_for_ingestion }}",
+            "approved_source_drive_file_id": "={{ $json.approved_source_drive_file_id }}",
+            "approved_source_file_name": "={{ $json.approved_source_file_name }}",
+            "approved_source_mime_type": "={{ $json.approved_source_mime_type }}",
+            "approved_version": "={{ $json.approved_version }}",
+            "approved_by": "={{ $json.approved_by }}",
+            "approved_at": "={{ $json.approved_at }}",
+            "ingestion_status": "={{ $json.ingestion_status }}",
+            "wf01_status": "={{ $json.wf01_status }}",
+            "wf01_publication_id": "={{ $json.wf01_publication_id }}",
+            "wf01_manifest_file_id": "={{ $json.wf01_manifest_file_id }}",
+            "wf01_manifest_file_name": "={{ $json.wf01_manifest_file_name }}",
+            "ingested_at": "={{ $json.ingested_at }}",
+            "last_error": "={{ $json.last_error }}",
+            "send_binary_to_llm": "={{ $json.send_binary_to_llm }}",
+            "index_evidence_in_rag": "={{ $json.index_evidence_in_rag }}"
+          },
+          "matchingColumns": [
+            "candidate_key"
+          ],
+          "schema": [
+            {
+              "id": "candidate_key",
+              "displayName": "candidate_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "updated_at",
+              "displayName": "updated_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "module",
+              "displayName": "module",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "process",
+              "displayName": "process",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ticket_ids",
+              "displayName": "ticket_ids",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "recurrence_count",
+              "displayName": "recurrence_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "min_rating",
+              "displayName": "min_rating",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "sanitized_observations",
+              "displayName": "sanitized_observations",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "draft_title",
+              "displayName": "draft_title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "draft_problem",
+              "displayName": "draft_problem",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "draft_guided_resolution",
+              "displayName": "draft_guided_resolution",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "draft_validation_steps",
+              "displayName": "draft_validation_steps",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "draft_limitations",
+              "displayName": "draft_limitations",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "required_human_review",
+              "displayName": "required_human_review",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "semantic_review_status",
+              "displayName": "semantic_review_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "approved_for_ingestion",
+              "displayName": "approved_for_ingestion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "approved_source_drive_file_id",
+              "displayName": "approved_source_drive_file_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "approved_source_file_name",
+              "displayName": "approved_source_file_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "approved_source_mime_type",
+              "displayName": "approved_source_mime_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "approved_version",
+              "displayName": "approved_version",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "approved_by",
+              "displayName": "approved_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "approved_at",
+              "displayName": "approved_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ingestion_status",
+              "displayName": "ingestion_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "wf01_status",
+              "displayName": "wf01_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "wf01_publication_id",
+              "displayName": "wf01_publication_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "wf01_manifest_file_id",
+              "displayName": "wf01_manifest_file_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "wf01_manifest_file_name",
+              "displayName": "wf01_manifest_file_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ingested_at",
+              "displayName": "ingested_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "last_error",
+              "displayName": "last_error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "send_binary_to_llm",
+              "displayName": "send_binary_to_llm",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "index_evidence_in_rag",
+              "displayName": "index_evidence_in_rag",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "id": "d0021081-2b77-4799-a1a7-43a9fda7cacd",
+      "name": "Upsert Draft In Curation Queue",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        736,
+        240
+      ],
+      "notesInFlow": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "vN413tvGLi1TJCF3",
+          "name": "Google Sheets OAuth2 API"
+        }
+      },
+      "notes": "Inserta o actualiza el borrador. Clave de upsert: candidate_key."
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ { ok: true, status: 'kb_draft_queued_for_human_review', candidate_key: $json.candidate_key, module: $json.module, process: $json.process, required_action: 'Revisar KB_Curation_Queue. Guardar el archivo aprobado en Drive RAW. Completar approved_for_ingestion=true, semantic_review_status=approved y approved_source_drive_file_id.', send_binary_to_llm: false, index_evidence_in_rag: false } }}",
+        "options": {}
+      },
+      "id": "afdb2b3c-6854-4efb-89a3-37264e1693a7",
+      "name": "Return Draft Queued Summary",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [
+        992,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ { ok: true, status: 'no_kb_candidates', message: $json.message || 'No hay candidatos nuevos para curación KB.', send_binary_to_llm: false, index_evidence_in_rag: false } }}",
+        "options": {}
+      },
+      "id": "7eb63e09-ad76-4f97-9c15-44cc69fecdc8",
+      "name": "Return No Candidates Summary",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [
+        0,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1cyonBHAxWt1dJe85DD5O4BymABV0_OPmKWBbkj4DaT8",
+          "mode": "list",
+          "cachedResultName": "KB_Admin_Control",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1cyonBHAxWt1dJe85DD5O4BymABV0_OPmKWBbkj4DaT8/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 862192667,
+          "mode": "list",
+          "cachedResultName": "KB_Curation_Queue",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1cyonBHAxWt1dJe85DD5O4BymABV0_OPmKWBbkj4DaT8/edit#gid=862192667"
+        },
+        "options": {}
+      },
+      "id": "5ac16513-cf6f-4d9f-86c2-e73dbeb4ef68",
+      "name": "Load Curation Queue For Publication",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -1680,
+        848
+      ],
+      "alwaysOutputData": true,
+      "notesInFlow": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "vN413tvGLi1TJCF3",
+          "name": "Google Sheets OAuth2 API"
+        }
+      },
+      "notes": "Lee la cola completa. El filtrado de aprobados se realiza en código para tolerar TRUE/true/1."
+    },
+    {
+      "parameters": {
+        "jsCode": "const truthy = value => {\n  if (value === true || value === 1) return true;\n  const normalized = String(value ?? '').trim().toLowerCase();\n  return ['true', '1', 'yes', 'si', 'sí', 'x'].includes(normalized);\n};\n\nconst rows = items\n  .map(item => item.json || {})\n  .filter(row => Object.keys(row).length > 0);\n\nconst publishable = rows.filter(row => {\n  const semanticApproved = String(row.semantic_review_status ?? '').trim().toLowerCase() === 'approved';\n  const ingestionStatus = String(row.ingestion_status ?? '').trim().toLowerCase();\n  const alreadyPublished = ['published', 'completed', 'success'].includes(ingestionStatus);\n  const sourceDriveId = String(row.approved_source_drive_file_id ?? '').trim();\n\n  return semanticApproved &&\n    truthy(row.approved_for_ingestion) &&\n    sourceDriveId.length > 0 &&\n    !alreadyPublished;\n});\n\nreturn publishable.length\n  ? publishable.map(row => ({\n      json: {\n        ...row,\n        ok: true,\n        status: 'approved_kb_ready_for_publication',\n        send_binary_to_llm: false,\n        index_evidence_in_rag: false\n      }\n    }))\n  : [{\n      json: {\n        ok: true,\n        status: 'no_approved_kb_pending_publication',\n        message: 'No hay artículos aprobados pendientes de publicación.',\n        send_binary_to_llm: false,\n        index_evidence_in_rag: false\n      }\n    }];"
+      },
+      "id": "7207a34e-39e6-471f-93da-c1c04d4559a8",
+      "name": "Select Approved Unpublished Rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1440,
+        848
+      ],
+      "notesInFlow": true,
+      "notes": "Solo publica filas con revisión humana aprobada, ID de Drive y estado aún no publicado."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "216e98c9-15da-45e9-89de-b40534d49e9e",
+              "leftValue": "={{ $json.status === 'kb_candidate_grouped' && !!$json.candidate_key }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f70726a8-8973-44dd-8086-2c9394c426e2",
+      "name": "Approved Items Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -1200,
+        848
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.map(item => {\n  const j = item.json || {};\n  const sourceDriveId = String(j.approved_source_drive_file_id || '').trim();\n  const module = String(j.module || 'CROSS').trim().toUpperCase();\n  const version = String(j.approved_version || new Date().toISOString().slice(0, 10)).trim();\n\n  return {\n    json: {\n      correlation_id: j.correlation_id || `CUR-${j.candidate_key || 'KB'}-${$execution.id}`,\n      candidate_key: j.candidate_key,\n      source_drive_file_id: sourceDriveId,\n      source_file_name: j.approved_source_file_name || `${j.candidate_key || module}-approved.md`,\n      source_mime_type: j.approved_source_mime_type || 'text/markdown',\n      source_type: 'knowledge_source',\n      semantic_review_status: 'approved',\n      approved_for_ingestion: true,\n      approved_by: j.approved_by || '',\n      approved_at: j.approved_at || '',\n      version,\n      module_scope: [module],\n      source_document_id: sourceDriveId,\n      user_evidence: false,\n      published: true,\n      send_binary_to_llm: false,\n      index_evidence_in_rag: false\n    }\n  };\n});"
+      },
+      "id": "c6bcd7d7-d447-4201-9a1f-5f8caebee1fc",
+      "name": "Build WF01 Ingestion Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -912,
+        768
+      ],
+      "notesInFlow": true,
+      "notes": "WF01 recibe únicamente un archivo aprobado por un humano y almacenado en Drive RAW."
+    },
+    {
+      "parameters": {
+        "jsCode": "const requests = $('Build WF01 Ingestion Request').all().map(item => item.json || {});\n\nreturn items.map((item, index) => {\n  const result = item.json || {};\n  const request = requests[index] || {};\n  const statusText = String(result.status || '').trim();\n  const hasError = Boolean(result.error) ||\n    result.ok === false ||\n    /error|failed|failure|fallo|rechaz/i.test(statusText);\n\n  return {\n    json: {\n      candidate_key: request.candidate_key || result.candidate_key,\n      updated_at: new Date().toISOString(),\n      ingestion_status: hasError ? 'error' : 'published',\n      wf01_status: statusText || (hasError ? 'error' : 'completed'),\n      wf01_publication_id: result.publication_id || result.load_id || '',\n      wf01_manifest_file_id: result.manifest_file_id || '',\n      wf01_manifest_file_name: result.manifest_file_name || '',\n      ingested_at: hasError ? '' : new Date().toISOString(),\n      last_error: hasError ? String(result.error?.message || result.message || statusText || 'WF01 execution failed').slice(0, 1000) : '',\n      wf01_result_json: JSON.stringify(result).slice(0, 45000)\n    }\n  };\n});"
+      },
+      "id": "245d6857-173f-4739-9920-b3aa1a3819d7",
+      "name": "Prepare Published Queue Update",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -272,
+        768
+      ],
+      "notesInFlow": true,
+      "notes": "Actualiza la cola después de WF01. Knowledge_Load_Log se registra dentro de WF01 para evitar duplicidad."
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1cyonBHAxWt1dJe85DD5O4BymABV0_OPmKWBbkj4DaT8",
+          "mode": "list",
+          "cachedResultName": "KB_Admin_Control",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1cyonBHAxWt1dJe85DD5O4BymABV0_OPmKWBbkj4DaT8/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 862192667,
+          "mode": "list",
+          "cachedResultName": "KB_Curation_Queue",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1cyonBHAxWt1dJe85DD5O4BymABV0_OPmKWBbkj4DaT8/edit#gid=862192667"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "candidate_key": "={{ $json.candidate_key  }}",
+            "created_at": "={{ $json.created_at  }}",
+            "updated_at": "={{ $json.updated_at  }}",
+            "module": "={{ $json.module }}",
+            "process": "={{ $json.process }}",
+            "ticket_ids": "={{ $json.ticket_ids }}",
+            "recurrence_count": "={{ $json.recurrence_count }}",
+            "min_rating": "={{ $json.min_rating }}",
+            "sanitized_observations": "={{ $json.sanitized_observations }}",
+            "draft_title": "={{ $json.draft_title }}",
+            "draft_problem": "={{ $json.draft_problem }}",
+            "draft_guided_resolution": "={{ $json.draft_guided_resolution }}",
+            "draft_validation_steps": "={{ $json.draft_validation_steps }}",
+            "draft_limitations": "={{ $json.draft_limitations }}",
+            "required_human_review": "={{ $json.required_human_review }}",
+            "semantic_review_status": "={{ $json.semantic_review_status }}",
+            "approved_for_ingestion": "={{ $json.approved_for_ingestion }}",
+            "approved_source_drive_file_id": "={{ $json.approved_source_drive_file_id }}",
+            "approved_source_file_name": "={{ $json.approved_source_file_name }}",
+            "approved_source_mime_type": "={{ $json.approved_source_mime_type }}",
+            "approved_version": "={{ $json.approved_version }}",
+            "approved_by": "={{ $json.approved_by }}",
+            "approved_at": "={{ $json.approved_at }}",
+            "ingestion_status": "={{ $json.ingestion_status }}",
+            "wf01_status": "={{ $json.wf01_status }}",
+            "wf01_publication_id": "={{ $json.wf01_publication_id }}",
+            "wf01_manifest_file_id": "={{ $json.wf01_manifest_file_id }}",
+            "wf01_manifest_file_name": "={{ $json.wf01_manifest_file_name }}",
+            "ingested_at": "={{ $json.ingested_at }}",
+            "last_error": "={{ $json.last_error }}",
+            "wf01_result_json": "={{ $json.wf01_result_json }}",
+            "send_binary_to_llm": "={{ $json.send_binary_to_llm }}",
+            "index_evidence_in_rag": "={{ $json.index_evidence_in_rag }}"
+          },
+          "matchingColumns": [
+            "candidate_key"
+          ],
+          "schema": [
+            {
+              "id": "candidate_key",
+              "displayName": "candidate_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "updated_at",
+              "displayName": "updated_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "module",
+              "displayName": "module",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "process",
+              "displayName": "process",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ticket_ids",
+              "displayName": "ticket_ids",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "recurrence_count",
+              "displayName": "recurrence_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "min_rating",
+              "displayName": "min_rating",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sanitized_observations",
+              "displayName": "sanitized_observations",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "draft_title",
+              "displayName": "draft_title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "draft_problem",
+              "displayName": "draft_problem",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "draft_guided_resolution",
+              "displayName": "draft_guided_resolution",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "draft_validation_steps",
+              "displayName": "draft_validation_steps",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "draft_limitations",
+              "displayName": "draft_limitations",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "required_human_review",
+              "displayName": "required_human_review",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "semantic_review_status",
+              "displayName": "semantic_review_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "approved_for_ingestion",
+              "displayName": "approved_for_ingestion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "approved_source_drive_file_id",
+              "displayName": "approved_source_drive_file_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "approved_source_file_name",
+              "displayName": "approved_source_file_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "approved_source_mime_type",
+              "displayName": "approved_source_mime_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "approved_version",
+              "displayName": "approved_version",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "approved_by",
+              "displayName": "approved_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "approved_at",
+              "displayName": "approved_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ingestion_status",
+              "displayName": "ingestion_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "wf01_status",
+              "displayName": "wf01_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "wf01_publication_id",
+              "displayName": "wf01_publication_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "wf01_manifest_file_id",
+              "displayName": "wf01_manifest_file_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "wf01_manifest_file_name",
+              "displayName": "wf01_manifest_file_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ingested_at",
+              "displayName": "ingested_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "last_error",
+              "displayName": "last_error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "wf01_result_json",
+              "displayName": "wf01_result_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "send_binary_to_llm",
+              "displayName": "send_binary_to_llm",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "index_evidence_in_rag",
+              "displayName": "index_evidence_in_rag",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "a5b6755e-baf1-4234-be60-e374a319c2d0",
+      "name": "Update Published Curation Queue",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -32,
+        768
+      ],
+      "notesInFlow": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "vN413tvGLi1TJCF3",
+          "name": "Google Sheets OAuth2 API"
+        }
+      },
+      "notes": "Actualiza el estado de publicación. No duplica Knowledge_Load_Log: esa responsabilidad pertenece a WF01."
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ { ok: $json.ingestion_status === 'published', status: $json.ingestion_status, candidate_key: $json.candidate_key, wf01_status: $json.wf01_status, wf01_publication_id: $json.wf01_publication_id, wf01_manifest_file_id: $json.wf01_manifest_file_id, last_error: $json.last_error || '', send_binary_to_llm: false, index_evidence_in_rag: false } }}",
+        "options": {}
+      },
+      "id": "b0594778-aa45-4e63-b47b-c1c5f67b3885",
+      "name": "Return Publication Summary",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [
+        208,
+        768
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ { ok: true, status: 'no_approved_kb_pending_publication', message: $json.message || 'No hay artículos aprobados pendientes de publicación.', send_binary_to_llm: false, index_evidence_in_rag: false } }}",
+        "options": {}
+      },
+      "id": "2478815e-6b4d-4a3f-a242-65f2e4f60f2c",
+      "name": "Return No Approved Items Summary",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [
+        -960,
+        1008
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Rama A — Curación\nDetecta recurrencias desde Feedback y Tickets, usa únicamente datos sanitizados, genera un borrador interno y lo registra en `KB_Curation_Queue` para revisión humana.",
+        "height": 180,
+        "width": 570
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1728,
+        64
+      ],
+      "id": "cb65f5c0-eca6-4cda-9150-2d9b8748a41c",
+      "name": "Note Curation Branch"
+    },
+    {
+      "parameters": {
+        "content": "## Rama B — Publicación aprobada\nPublica únicamente filas de `KB_Curation_Queue` con:\n- `semantic_review_status = approved`\n- `approved_for_ingestion = true`\n- `approved_source_drive_file_id` informado\n\nEl archivo aprobado debe estar guardado previamente en Drive RAW.",
+        "height": 240,
+        "width": 610
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1680,
+        1088
+      ],
+      "id": "aa2ca93f-a722-460e-999d-04c35c7364bf",
+      "name": "Note Publication Branch"
+    },
+    {
+      "parameters": {
+        "content": "## Configuración manual obligatoria\n1. En todos los nodos Google Sheets seleccionar **Resource = Sheet Within Document**. En la versión actual del nodo v4.7 su valor interno es `sheet`.\n2. Sustituir `__KB_ADMIN_CONTROL_SPREADSHEET_ID__` por el ID real del documento Google Sheets.\n3. Seleccionar la credencial Google Sheets OAuth2 API en cada nodo Sheets.\n4. Confirmar las pestañas `Feedback`, `Tickets` y `KB_Curation_Queue`.\n5. En los nodos de upsert, volver a seleccionar `Mapping Column Mode = Map Each Column Manually` después de seleccionar la hoja y validar `Column to Match On = candidate_key`.\n6. Verificar que WF01 sea el workflow correcto y que empiece con `Execute Sub-workflow Trigger` configurado para aceptar todos los datos.\n7. Los nodos de lectura tienen `Always Output Data` activado para que el flujo continúe aunque una pestaña todavía esté vacía.",
+        "height": 270,
+        "width": 760
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        496,
+        592
+      ],
+      "id": "6524164f-cfbe-4b9d-9b94-d26333701eca",
+      "name": "Note Manual Configuration"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "pv31yFeX17QJgluf",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/pv31yFeX17QJgluf",
+          "cachedResultName": "WF01 RAG Ingestion Publication"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        -576,
+        768
+      ],
+      "id": "dac7ac6c-5d14-4476-b8d1-23d6e6dab98a",
+      "name": "Execute WF01 PublicationExecute WF01 Publication",
+      "alwaysOutputData": false
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Load Feedback Rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Load Curation Queue For Publication",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Trigger for Test": {
+      "main": [
+        [
+          {
+            "node": "Load Feedback Rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Load Curation Queue For Publication",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Feedback Rows": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Feedback Batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Feedback Batch": {
+      "main": [
+        [
+          {
+            "node": "Load Ticket Context Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Ticket Context Rows": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Ticket Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Ticket Context": {
+      "main": [
+        [
+          {
+            "node": "Load Existing Curation Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Existing Curation Queue": {
+      "main": [
+        [
+          {
+            "node": "Group New Recurring Cases",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Group New Recurring Cases": {
+      "main": [
+        [
+          {
+            "node": "New Candidates Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New Candidates Found?": {
+      "main": [
+        [
+          {
+            "node": "Generate Internal KB Draft",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return No Candidates Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Internal KB Draft": {
+      "main": [
+        [
+          {
+            "node": "Merge Draft With Candidate Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Draft With Candidate Context": {
+      "main": [
+        [
+          {
+            "node": "Prepare Curation Queue Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Curation Queue Row": {
+      "main": [
+        [
+          {
+            "node": "Upsert Draft In Curation Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert Draft In Curation Queue": {
+      "main": [
+        [
+          {
+            "node": "Return Draft Queued Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model Governance": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Generate Internal KB Draft",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser Governance": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Generate Internal KB Draft",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Curation Queue For Publication": {
+      "main": [
+        [
+          {
+            "node": "Select Approved Unpublished Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Approved Unpublished Rows": {
+      "main": [
+        [
+          {
+            "node": "Approved Items Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved Items Found?": {
+      "main": [
+        [
+          {
+            "node": "Build WF01 Ingestion Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return No Approved Items Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build WF01 Ingestion Request": {
+      "main": [
+        [
+          {
+            "node": "Execute WF01 PublicationExecute WF01 Publication",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Published Queue Update": {
+      "main": [
+        [
+          {
+            "node": "Update Published Curation Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Published Curation Queue": {
+      "main": [
+        [
+          {
+            "node": "Return Publication Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute WF01 PublicationExecute WF01 Publication": {
+      "main": [
+        [
+          {
+            "node": "Prepare Published Queue Update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "a65a2a5b-c8cd-4d93-9611-795327c43051",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "b692ccab08a10f53bd270e05e8212c4097c8c57097cdaa07956e48d62f7fa2b4"
+  },
+  "nodeGroups": [],
+  "id": "kPRqpTw99A0mGVQ5",
+  "tags": []
+}

@@ -1,0 +1,947 @@
+{
+  "name": "WF03 Evidence Google Drive Storage",
+  "nodes": [
+    {
+      "parameters": {
+        "returnOutput": "allRuns"
+      },
+      "id": "238b15d9-a181-4cd3-a858-4489d68802f7",
+      "name": "Execute Sub-workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [
+        4400,
+        -1552
+      ],
+      "notes": "Input contract: evidence metadata plus binary_property or telegram_file_id."
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Validate Evidence Input\n *\n * Contrato esperado desde WF00:\n * - correlation_id, conversation_key o telegram_update_id\n * - telegram_file_id o evidencia binaria en binary_property\n * - mime_type / file_name / file_size\n *\n * Esta versión también acepta alias defensivos:\n * evidence_file_id, evidence_mime_type, evidence_file_name, evidence_file_size.\n */\nconst item = $input.first() ?? { json: {}, binary: {} };\nconst input = item.json ?? {};\nconst binary = item.binary ?? $binary ?? {};\n\nconst allowedModules = ['FI', 'MM', 'SD', 'ECP', 'ACCESS', 'CROSS'];\nconst allowedMimeTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];\nconst maxBytes = 10 * 1024 * 1024;\nconst errors = [];\n\nconst asText = (value) => String(value ?? '').trim();\n\nconst moduleRaw = asText(input.module || input.selected_module || 'CROSS').toUpperCase();\nconst moduleName = allowedModules.includes(moduleRaw) ? moduleRaw : 'CROSS';\n\nconst telegramUpdateId = asText(input.telegram_update_id || input.update_id);\nconst conversationKey = asText(input.conversation_key);\nconst correlationId = asText(\n  input.correlation_id ||\n  conversationKey ||\n  (telegramUpdateId ? `TG-${telegramUpdateId}` : '')\n);\n\nconst binaryProperty = asText(input.binary_property || 'data');\nconst telegramFileId = asText(\n  input.telegram_file_id ||\n  input.evidence_file_id ||\n  input.file_id ||\n  input.document?.file_id ||\n  ''\n);\n\nconst hasBinary = Boolean(binary?.[binaryProperty]);\nconst hasTelegramFileId = Boolean(telegramFileId);\n\nconst mimeType = asText(\n  input.mime_type ||\n  input.evidence_mime_type ||\n  input.document?.mime_type ||\n  binary?.[binaryProperty]?.mimeType ||\n  ''\n);\n\nconst extensions = {\n  'image/jpeg': 'jpg',\n  'image/png': 'png',\n  'image/webp': 'webp',\n  'application/pdf': 'pdf',\n};\n\nconst safeDefaultName =\n  `evidence_${correlationId || Date.now()}.${extensions[mimeType] || 'bin'}`;\n\nconst originalFileName = asText(\n  input.file_name ||\n  input.evidence_file_name ||\n  input.document?.file_name ||\n  binary?.[binaryProperty]?.fileName ||\n  safeDefaultName\n);\n\nconst fileSizeRaw =\n  input.file_size ??\n  input.evidence_file_size ??\n  input.document?.file_size ??\n  binary?.[binaryProperty]?.fileSize ??\n  0;\n\nconst fileSize = Number(fileSizeRaw || 0);\n\nif (!correlationId) errors.push('correlation_id, conversation_key or telegram_update_id is required');\nif (!allowedMimeTypes.includes(mimeType)) errors.push('mime_type must be JPEG, PNG, WEBP or PDF');\nif (!Number.isFinite(fileSize) || fileSize < 0) errors.push('file_size must be a non-negative number');\nif (Number.isFinite(fileSize) && fileSize > maxBytes) errors.push('file_size exceeds configured 10 MB maximum');\nif (!hasBinary && !hasTelegramFileId) errors.push('binary data or telegram_file_id is required');\n\nconst sanitizedName = originalFileName\n  .replace(/[\\\\/:*?\"<>|]/g, '_')\n  .replace(/\\s+/g, '_')\n  .slice(0, 140);\n\nconst caseReference = asText(\n  input.ticket_id ||\n  input.case_reference ||\n  `PENDING-${correlationId}`\n).replace(/[\\\\/:*?\"<>|]/g, '_');\n\nif (errors.length) {\n  return [{\n    json: {\n      ...input,\n      ok: false,\n      status: 'validation_failed',\n      correlation_id: correlationId || null,\n      conversation_key: conversationKey || null,\n      telegram_update_id: telegramUpdateId || null,\n      telegram_file_id: telegramFileId || null,\n      mime_type: mimeType || null,\n      file_name: originalFileName || null,\n      file_size: Number.isFinite(fileSize) ? fileSize : null,\n      errors,\n      send_to_llm: false,\n      index_in_rag: false,\n      public_link_created: false,\n    },\n  }];\n}\n\nreturn [{\n  json: {\n    ...input,\n    ok: true,\n    status: 'validation_ok',\n    module: moduleName,\n    correlation_id: correlationId,\n    conversation_key: conversationKey,\n    telegram_update_id: telegramUpdateId,\n    ticket_id: input.ticket_id || null,\n    case_reference: caseReference,\n    telegram_file_id: telegramFileId || input.telegram_file_id || '',\n    mime_type: mimeType,\n    file_name: originalFileName,\n    sanitized_file_name: sanitizedName,\n    file_size: fileSize,\n    binary_property: binaryProperty,\n    max_file_mb: 10,\n    storage_provider: 'google_drive',\n    send_to_llm: false,\n    index_in_rag: false,\n    public_link_created: false,\n  },\n  binary,\n}];"
+      },
+      "id": "a280fd01-d1ad-4c2c-b0c3-59fcd67fe413",
+      "name": "Validate Evidence Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4640,
+        -1552
+      ],
+      "notes": "Validates private evidence. Ticket ID is optional because evidence may arrive before ticket creation."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.ok === true }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "f19fad68-c0d9-4105-9875-dafdf91cdc88",
+      "name": "Validation OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        4880,
+        -1552
+      ],
+      "notes": "False branch returns validation errors without touching Drive."
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ $json }}",
+        "options": {}
+      },
+      "id": "dfa4745e-a8f0-4431-a000-f096605f9064",
+      "name": "Return Validation Error",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [
+        5120,
+        -1312
+      ],
+      "notes": "Terminal output for validation failure."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ Boolean($binary[$json.binary_property || 'data']) }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "33718c52-944f-4601-a27f-3e341f132157",
+      "name": "Binary Available?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        5120,
+        -1552
+      ],
+      "notes": "True: use existing binary. False: download from Telegram using telegram_file_id."
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $json.telegram_file_id }}",
+        "additionalFields": {}
+      },
+      "id": "5ab64d93-3357-4c73-a196-d45eda39ea92",
+      "name": "Telegram Get File",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        5328,
+        -1712
+      ],
+      "webhookId": "fd3303f4-c7a5-4193-92fb-4757e8cb2063",
+      "credentials": {
+        "telegramApi": {
+          "id": "3HFFVCfPtmybnHQp",
+          "name": "Telegram account"
+        }
+      },
+      "notes": "Downloads private evidence only when binary data is not already present."
+    },
+    {
+      "parameters": {
+        "jsCode": "const validatedItem = $('Validate Evidence Input').first();\nconst downloadedItem = $input.first() ?? { json: {}, binary: {} };\n\nreturn [{\n  json: {\n    ...(validatedItem?.json ?? {}),\n    ...(downloadedItem?.json ?? {}),\n    telegram_file_id: validatedItem?.json?.telegram_file_id || downloadedItem?.json?.telegram_file_id || '',\n    binary_property: validatedItem?.json?.binary_property || 'data',\n  },\n  binary: downloadedItem.binary ?? validatedItem?.binary ?? {},\n}];"
+      },
+      "id": "14a5f197-22b2-4af8-b103-7bf9b558c1ce",
+      "name": "Restore Context After Telegram Download",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5552,
+        -1712
+      ],
+      "notes": "Restores validated metadata after Telegram Get File, which may replace the JSON payload."
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first() ?? { json: {}, binary: {} };\nconst input = item.json ?? {};\nconst binary = item.binary ?? $binary ?? {};\nconst now = new Date();\n\nconst evidenceRootFolderId = String(\n  input.evidence_root_folder_id ||\n  '10PQ-Gqilisu_xAE2B2ip3w2Q4G4JdxWb'\n);\n\nif (!evidenceRootFolderId) {\n  throw new Error('Missing evidence_root_folder_id');\n}\n\nconst yyyy = String(input.evidence_year || now.getUTCFullYear());\nconst mm = String(input.evidence_month || now.getUTCMonth() + 1).padStart(2, '0');\nconst moduleName = String(input.module || 'CROSS');\nconst caseReference = String(input.case_reference || input.ticket_id || `PENDING-${input.correlation_id}`)\n  .replace(/[\\\\/:*?\"<>|]/g, '_');\n\nconst privatePath =\n  `03_Evidencias/${moduleName}/${yyyy}/${mm}/${caseReference}/${input.sanitized_file_name}`;\n\nreturn [{\n  json: {\n    ...input,\n    evidence_root_folder_id: evidenceRootFolderId,\n    evidence_year: yyyy,\n    evidence_month: mm,\n    module_folder_name: moduleName,\n    ticket_folder_name: caseReference,\n    drive_private_path: privatePath,\n  },\n  binary,\n}];"
+      },
+      "id": "83665963-4083-44b2-87ee-3a2e37adbadd",
+      "name": "Build Folder Path",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5568,
+        -1440
+      ],
+      "notes": "Centralizes the Google Drive evidence root folder ID and builds the private path. Verify the configured root folder points to your private evidence root."
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "={{\n  \"name = '\" +\n  $json.module_folder_name +\n  \"' and mimeType = 'application/vnd.google-apps.folder' and '\" +\n  $json.evidence_root_folder_id +\n  \"' in parents and trashed = false\"\n}}",
+        "limit": 1,
+        "filter": {
+          "whatToSearch": "folders",
+          "includeTrashed": false
+        },
+        "options": {}
+      },
+      "id": "42183c5a-89ea-4ee4-b79a-5327477f6e82",
+      "name": "Search Module Folder",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        5776,
+        -1504
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "OkD0PKfHcCRgPo7z",
+          "name": "Google Drive OAuth2 API"
+        }
+      },
+      "notes": "Searches only below the private evidence root."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ Boolean($json.id) }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "37f19c1e-d616-4d06-885f-4c2444db6e34",
+      "name": "Module Folder Exists?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        6000,
+        -1504
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "folder",
+        "name": "={{ $('Build Folder Path').first().json.module_folder_name }}",
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list",
+          "cachedResultName": "My Drive",
+          "cachedResultUrl": "https://drive.google.com/drive/my-drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "={{ $('Build Folder Path').first().json.evidence_root_folder_id }}",
+          "mode": "id"
+        },
+        "options": {
+          "simplifyOutput": true
+        }
+      },
+      "id": "99e36c37-6a3b-4888-ab3f-61a86b8a1598",
+      "name": "Create Module Folder",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        6208,
+        -1680
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "OkD0PKfHcCRgPo7z",
+          "name": "Google Drive OAuth2 API"
+        }
+      },
+      "notes": "Creates the module folder under the private evidence root."
+    },
+    {
+      "parameters": {
+        "jsCode": "const baseItem = $('Build Folder Path').first();\nconst current = $input.first()?.json ?? {};\nconst moduleFolderId = String(current.module_folder_id ?? current.id ?? current.folder_id ?? '');\n\nif (!moduleFolderId) {\n  throw new Error('Missing module_folder_id after search/create module folder');\n}\n\nreturn [{\n  json: {\n    ...(baseItem?.json ?? {}),\n    ...current,\n    module_folder_id: moduleFolderId,\n  },\n  binary: baseItem?.binary ?? $binary ?? {},\n}];"
+      },
+      "id": "7b6d04e3-1cc1-449d-a3a9-c6dcacea979c",
+      "name": "Resolve Module Folder Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6432,
+        -1504
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "={{\n  \"name = '\" +\n  $json.evidence_year +\n  \"' and mimeType = 'application/vnd.google-apps.folder' and '\" +\n  $json.module_folder_id +\n  \"' in parents and trashed = false\"\n}}",
+        "limit": 1,
+        "filter": {
+          "whatToSearch": "folders",
+          "includeTrashed": false
+        },
+        "options": {}
+      },
+      "id": "d9d90d78-c987-4236-ad5f-5fc475d80e95",
+      "name": "Search Year Folder",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        6656,
+        -1504
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "OkD0PKfHcCRgPo7z",
+          "name": "Google Drive OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ Boolean($json.id) }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "022c3a24-eb9e-4353-8ec2-e112f7660a3d",
+      "name": "Year Folder Exists?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        6880,
+        -1504
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "folder",
+        "name": "={{ $('Resolve Module Folder Context').first().json.evidence_year }}",
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list",
+          "cachedResultName": "My Drive",
+          "cachedResultUrl": "https://drive.google.com/drive/my-drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "={{ $('Resolve Module Folder Context').first().json.module_folder_id }}",
+          "mode": "id"
+        },
+        "options": {
+          "simplifyOutput": true
+        }
+      },
+      "id": "0b8bcb80-b89a-435f-b3b6-5e5aabca5c72",
+      "name": "Create Year Folder",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        7088,
+        -1680
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "OkD0PKfHcCRgPo7z",
+          "name": "Google Drive OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const baseItem = $('Resolve Module Folder Context').first();\nconst current = $input.first()?.json ?? {};\nconst yearFolderId = String(current.year_folder_id ?? current.id ?? current.folder_id ?? '');\n\nif (!yearFolderId) {\n  throw new Error('Missing year_folder_id after search/create year folder');\n}\n\nreturn [{\n  json: {\n    ...(baseItem?.json ?? {}),\n    ...current,\n    year_folder_id: yearFolderId,\n  },\n  binary: baseItem?.binary ?? $binary ?? {},\n}];"
+      },
+      "id": "aff3cd69-2826-4773-9174-701491eeb65d",
+      "name": "Resolve Year Folder Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7312,
+        -1504
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "={{\n  \"name = '\" +\n  $json.evidence_month +\n  \"' and mimeType = 'application/vnd.google-apps.folder' and '\" +\n  $json.year_folder_id +\n  \"' in parents and trashed = false\"\n}}",
+        "limit": 1,
+        "filter": {
+          "whatToSearch": "folders",
+          "includeTrashed": false
+        },
+        "options": {}
+      },
+      "id": "3024d816-c13d-4a2f-a2cc-18b3b63697ed",
+      "name": "Search Month Folder",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        7536,
+        -1504
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "OkD0PKfHcCRgPo7z",
+          "name": "Google Drive OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ Boolean($json.id) }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "058d2cff-6475-4051-8c78-36a2b37aa804",
+      "name": "Month Folder Exists?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        7760,
+        -1504
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "folder",
+        "name": "={{ $('Resolve Year Folder Context').first().json.evidence_month }}",
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list",
+          "cachedResultName": "My Drive",
+          "cachedResultUrl": "https://drive.google.com/drive/my-drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "={{ $('Resolve Year Folder Context').first().json.year_folder_id }}",
+          "mode": "id"
+        },
+        "options": {
+          "simplifyOutput": true
+        }
+      },
+      "id": "93e8a6fd-965c-474e-bf92-0d13999d0c18",
+      "name": "Create Month Folder",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        7968,
+        -1680
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "OkD0PKfHcCRgPo7z",
+          "name": "Google Drive OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const baseItem = $('Resolve Year Folder Context').first();\nconst current = $input.first()?.json ?? {};\nconst monthFolderId = String(current.month_folder_id ?? current.id ?? current.folder_id ?? '');\n\nif (!monthFolderId) {\n  throw new Error('Missing month_folder_id after search/create month folder');\n}\n\nreturn [{\n  json: {\n    ...(baseItem?.json ?? {}),\n    ...current,\n    month_folder_id: monthFolderId,\n  },\n  binary: baseItem?.binary ?? $binary ?? {},\n}];"
+      },
+      "id": "192ef230-9cfc-4411-acb5-bea49004f5d4",
+      "name": "Resolve Month Folder Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        8192,
+        -1504
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "={{\n  \"name = '\" +\n  $json.ticket_folder_name +\n  \"' and mimeType = 'application/vnd.google-apps.folder' and '\" +\n  $json.month_folder_id +\n  \"' in parents and trashed = false\"\n}}",
+        "limit": 1,
+        "filter": {
+          "whatToSearch": "folders",
+          "includeTrashed": false
+        },
+        "options": {}
+      },
+      "id": "34a1c186-03cf-4508-92a7-8623d2deec0e",
+      "name": "Search Ticket Folder",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        8416,
+        -1504
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "OkD0PKfHcCRgPo7z",
+          "name": "Google Drive OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ Boolean($json.id) }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "7b438b84-6dcb-4482-838e-d9d45d2a5ff0",
+      "name": "Ticket Folder Exists?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        8640,
+        -1504
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "folder",
+        "name": "={{ $('Resolve Month Folder Context').first().json.ticket_folder_name }}",
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list",
+          "cachedResultName": "My Drive",
+          "cachedResultUrl": "https://drive.google.com/drive/my-drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "={{ $('Resolve Month Folder Context').first().json.month_folder_id }}",
+          "mode": "id"
+        },
+        "options": {
+          "simplifyOutput": true
+        }
+      },
+      "id": "16a89303-3e02-4637-8e4f-4de0c11c63ca",
+      "name": "Create Ticket Folder",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        8848,
+        -1680
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "OkD0PKfHcCRgPo7z",
+          "name": "Google Drive OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const baseItem = $('Resolve Month Folder Context').first();\nconst current = $input.first()?.json ?? {};\nconst ticketFolderId = String(current.ticket_folder_id ?? current.id ?? current.folder_id ?? '');\n\nif (!ticketFolderId) {\n  throw new Error('Missing ticket_folder_id after search/create ticket folder');\n}\n\nreturn [{\n  json: {\n    ...(baseItem?.json ?? {}),\n    ...current,\n    ticket_folder_id: ticketFolderId,\n  },\n  binary: baseItem?.binary ?? $binary ?? {},\n}];"
+      },
+      "id": "5d5b29d8-55be-4026-9ab0-b23568200b23",
+      "name": "Resolve Ticket Folder Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        9072,
+        -1504
+      ]
+    },
+    {
+      "parameters": {
+        "inputDataFieldName": "={{ $json.binary_property || 'data' }}",
+        "name": "={{ $json.sanitized_file_name }}",
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list",
+          "cachedResultName": "My Drive",
+          "cachedResultUrl": "https://drive.google.com/drive/my-drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "={{ $json.ticket_folder_id }}",
+          "mode": "id"
+        },
+        "options": {
+          "simplifyOutput": true
+        }
+      },
+      "id": "9e13c0ab-d62a-4335-adf6-9115545a9dee",
+      "name": "Google Drive Upload",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        9296,
+        -1504
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "OkD0PKfHcCRgPo7z",
+          "name": "Google Drive OAuth2 API"
+        }
+      },
+      "notes": "Uploads binary evidence into the private ticket/case folder. No sharing operation is present."
+    },
+    {
+      "parameters": {
+        "jsCode": "const uploaded = $input.first()?.json ?? {};\nconst source = $('Resolve Ticket Folder Context').first()?.json ?? {};\nconst driveFileId = uploaded.id || uploaded.fileId || uploaded.drive_file_id || null;\n\nreturn [{\n  json: {\n    ok: Boolean(driveFileId),\n    status: driveFileId ? 'stored_private' : 'upload_result_missing_file_id',\n    correlation_id: source.correlation_id,\n    ticket_id: source.ticket_id ?? null,\n    case_reference: source.case_reference,\n    evidence_id: `${source.case_reference}:${driveFileId || source.sanitized_file_name}`,\n    source: 'telegram',\n    file_name: source.file_name,\n    sanitized_file_name: source.sanitized_file_name,\n    mime_type: source.mime_type,\n    file_size: source.file_size,\n    caption: source.caption || '',\n    storage_provider: 'google_drive',\n    drive_file_id: driveFileId,\n    drive_private_path: source.drive_private_path,\n    send_to_llm: false,\n    index_in_rag: false,\n    public_link_created: false,\n    public_url: null,\n    retention_days: 90,\n  },\n}];"
+      },
+      "id": "da4bbb72-57cd-4175-887c-2c1465668af6",
+      "name": "Prepare Private Evidence Metadata",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        9520,
+        -1504
+      ],
+      "notes": "Output contract: private evidence metadata only."
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ $json }}",
+        "options": {}
+      },
+      "id": "a3250818-c0d3-429b-8f26-3fa90524b801",
+      "name": "Return Metadata",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [
+        9728,
+        -1504
+      ],
+      "notes": "Terminal node for Execute Sub-workflow output metadata."
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Execute Sub-workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Validate Evidence Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Evidence Input": {
+      "main": [
+        [
+          {
+            "node": "Validation OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validation OK?": {
+      "main": [
+        [
+          {
+            "node": "Binary Available?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Validation Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Binary Available?": {
+      "main": [
+        [
+          {
+            "node": "Build Folder Path",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram Get File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Get File": {
+      "main": [
+        [
+          {
+            "node": "Restore Context After Telegram Download",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Context After Telegram Download": {
+      "main": [
+        [
+          {
+            "node": "Build Folder Path",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Folder Path": {
+      "main": [
+        [
+          {
+            "node": "Search Module Folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Module Folder": {
+      "main": [
+        [
+          {
+            "node": "Module Folder Exists?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Module Folder Exists?": {
+      "main": [
+        [
+          {
+            "node": "Resolve Module Folder Context",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Module Folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Module Folder": {
+      "main": [
+        [
+          {
+            "node": "Resolve Module Folder Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Module Folder Context": {
+      "main": [
+        [
+          {
+            "node": "Search Year Folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Year Folder": {
+      "main": [
+        [
+          {
+            "node": "Year Folder Exists?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Year Folder Exists?": {
+      "main": [
+        [
+          {
+            "node": "Resolve Year Folder Context",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Year Folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Year Folder": {
+      "main": [
+        [
+          {
+            "node": "Resolve Year Folder Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Year Folder Context": {
+      "main": [
+        [
+          {
+            "node": "Search Month Folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Month Folder": {
+      "main": [
+        [
+          {
+            "node": "Month Folder Exists?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Month Folder Exists?": {
+      "main": [
+        [
+          {
+            "node": "Resolve Month Folder Context",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Month Folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Month Folder": {
+      "main": [
+        [
+          {
+            "node": "Resolve Month Folder Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Month Folder Context": {
+      "main": [
+        [
+          {
+            "node": "Search Ticket Folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Ticket Folder": {
+      "main": [
+        [
+          {
+            "node": "Ticket Folder Exists?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ticket Folder Exists?": {
+      "main": [
+        [
+          {
+            "node": "Resolve Ticket Folder Context",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Ticket Folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Ticket Folder": {
+      "main": [
+        [
+          {
+            "node": "Resolve Ticket Folder Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Ticket Folder Context": {
+      "main": [
+        [
+          {
+            "node": "Google Drive Upload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Drive Upload": {
+      "main": [
+        [
+          {
+            "node": "Prepare Private Evidence Metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Private Evidence Metadata": {
+      "main": [
+        [
+          {
+            "node": "Return Metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "944ccf4c-7507-409c-9897-aff34c7ce2fd",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "b692ccab08a10f53bd270e05e8212c4097c8c57097cdaa07956e48d62f7fa2b4"
+  },
+  "nodeGroups": [],
+  "id": "B8mYnpQlnN3q4F26",
+  "tags": [
+    {
+      "updatedAt": "2026-06-15T20:26:53.480Z",
+      "createdAt": "2026-06-15T20:26:53.480Z",
+      "id": "q9SuP5yDpAHteHlo",
+      "name": "sap-helpdesk-autopilot"
+    },
+    {
+      "updatedAt": "2026-06-15T20:26:53.504Z",
+      "createdAt": "2026-06-15T20:26:53.504Z",
+      "id": "qpIGhNhDOamRu5a8",
+      "name": "google-drive-private"
+    },
+    {
+      "updatedAt": "2026-06-15T20:26:53.445Z",
+      "createdAt": "2026-06-15T20:26:53.445Z",
+      "id": "zFjTD5X3j1lpVbYS",
+      "name": "evidence"
+    }
+  ]
+}

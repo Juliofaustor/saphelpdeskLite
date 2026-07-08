@@ -1,0 +1,309 @@
+{
+  "name": "WF11 Manual RAG Load From KB Folder",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "# WF11 Manual RAG Load From KB Folder\n\nCarga inicial de documentos PDF desde Google Drive hacia WF01.\n\n1. Reemplaza `__KB_FOLDER_ID__` por el ID real de la carpeta `SapHelpDesk/KB`.\n2. Selecciona la credencial de Google Drive en `Search KB PDFs In Folder`.\n3. En `Execute WF01 RAG Ingestion Publication`, selecciona tu workflow real WF01.\n4. Ejecuta manualmente. WF01 debe descargar cada PDF, chunkearlo, generar embeddings e insertar en Supabase Vector Store.\n\nEste flujo NO usa `candidate_key`. Ese campo solo pertenece a WF10 para curación de nuevos artículos KB.",
+        "height": 420,
+        "width": 520,
+        "color": 3
+      },
+      "id": "26ec5bb7-6d58-4079-b140-77b99f41d028",
+      "name": "README - Configuración requerida",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "492f2a98-f273-4850-918a-ac2e60fd9aa6",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        608
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ {\n  kb_folder_id: '1tXV2AlGNRMvpgjv0rCxBIixsW1IVipFt',\n  source_type: 'knowledge_source',\n  semantic_review_status: 'approved',\n  approved_for_ingestion: true,\n  version: 'v1.0',\n  kb_version: 'v1.0',\n  default_module_scope: ['CROSS'],\n  force_reingestion: false,\n  send_binary_to_llm: false,\n  index_evidence_in_rag: false\n} }}",
+        "options": {}
+      },
+      "id": "bf49d578-d3a6-4416-80ef-7bec423ed302",
+      "name": "Set KB Folder Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [
+        240,
+        608
+      ],
+      "notes": "Reemplaza __KB_FOLDER_ID__ por el ID real de la carpeta Google Drive: Mi unidad/SapHelpDesk/KB."
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "={{ \"'\" + $('Set KB Folder Config').first().json.kb_folder_id + \"' in parents and trashed = false and mimeType = 'application/pdf'\" }}",
+        "limit": 100,
+        "filter": {
+          "whatToSearch": "files",
+          "includeTrashed": false
+        },
+        "options": {}
+      },
+      "id": "5bb09236-1d0a-45bf-b2d8-cb9359fd1dc1",
+      "name": "Search KB PDFs In Folder",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        496,
+        608
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "OkD0PKfHcCRgPo7z",
+          "name": "Google Drive OAuth2 API"
+        }
+      },
+      "notes": "Busca únicamente archivos PDF dentro de la carpeta KB. Selecciona aquí tu credencial Google Drive OAuth2 API."
+    },
+    {
+      "parameters": {
+        "jsCode": "const config = $('Set KB Folder Config').first()?.json ?? {};\nconst all = $input.all();\n\nif (!config.kb_folder_id || config.kb_folder_id === '__KB_FOLDER_ID__') {\n  throw new Error('Debes configurar kb_folder_id con el ID real de la carpeta SapHelpDesk/KB.');\n}\n\nconst valid = all\n  .map(item => item.json ?? {})\n  .filter(file => {\n    const id = String(file.id ?? '').trim();\n    const name = String(file.name ?? '').trim();\n    const mimeType = String(file.mimeType ?? file.mime_type ?? '').trim().toLowerCase();\n\n    const isPdfByMime =\n      mimeType === 'application/pdf';\n\n    const isPdfByName =\n      name.toLowerCase().endsWith('.pdf');\n\n    return id && name && (isPdfByMime || isPdfByName);\n  });\n\nif (!valid.length) {\n  return [\n    {\n      json: {\n        ok: true,\n        status: 'no_kb_pdf_files_found',\n        message: 'Google Drive encontró archivos, pero ninguno fue reconocido como PDF. Revisa si el nodo Google Drive está devolviendo name, id y/o mimeType.',\n        kb_folder_id: config.kb_folder_id,\n        total_items_received: all.length,\n        received_files: all.map(item => ({\n          id: item.json?.id ?? '',\n          name: item.json?.name ?? '',\n          mimeType: item.json?.mimeType ?? ''\n        })),\n        send_binary_to_llm: false,\n        index_evidence_in_rag: false\n      }\n    }\n  ];\n}\n\nreturn valid.map(file => {\n  const driveFileId = String(file.id);\n  const fileName = String(file.name);\n  const mimeType = String(file.mimeType ?? 'application/pdf');\n\n  return {\n    json: {\n      ...config,\n      ok: true,\n      status: 'kb_pdf_file_found',\n      source_drive_file_id: driveFileId,\n      source_file_name: fileName,\n      source_mime_type: mimeType,\n      source_type: 'knowledge_source',\n      semantic_review_status: 'approved',\n      approved_for_ingestion: true,\n      version: config.version || 'v1.0',\n      kb_version: config.kb_version || config.version || 'v1.0',\n      module_scope: config.module_scope || ['CROSS'],\n      source_document_id: driveFileId,\n      force_reingestion: config.force_reingestion ?? false,\n      send_binary_to_llm: false,\n      index_evidence_in_rag: false\n    }\n  };\n});"
+      },
+      "id": "d088d6da-e590-433a-a6af-8433a6ab5c15",
+      "name": "Validate KB Folder Search Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        736,
+        608
+      ],
+      "notes": "Valida que existan PDFs. Si no hay PDFs, devuelve un resumen y no debería continuar hacia WF01."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.status === 'kb_pdf_found' && !!$json.id }}",
+              "value2": true
+            }
+          ],
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          }
+        },
+        "options": {}
+      },
+      "id": "9bb697c3-4bc0-4d0f-b4ca-ddb3554bba44",
+      "name": "KB PDF Files Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        976,
+        608
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ $json }}",
+        "options": {}
+      },
+      "id": "e4b9a14c-ff83-42ea-b68c-5b9eaed7380a",
+      "name": "Return No KB Files Found",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [
+        1232,
+        816
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const validItems = items\n  .map(item => item.json || {})\n  .filter(j => j.status === 'kb_pdf_file_found' && j.source_drive_file_id);\n\nif (!validItems.length) {\n  return [\n    {\n      json: {\n        ok: false,\n        status: 'wf11_no_valid_items_for_wf01',\n        message: 'No hay archivos PDF válidos para enviar a WF01. Revisa Validate KB Folder Search Results.',\n        send_binary_to_llm: false,\n        index_evidence_in_rag: false\n      }\n    }\n  ];\n}\n\nreturn validItems.map(j => {\n  return {\n    json: {\n      correlation_id: `MANUAL-KB-${j.source_drive_file_id}`,\n      source_drive_file_id: j.source_drive_file_id,\n      source_file_name: j.source_file_name,\n      source_mime_type: j.source_mime_type || 'application/pdf',\n      source_type: 'knowledge_source',\n      semantic_review_status: 'approved',\n      approved_for_ingestion: true,\n      version: j.version || 'v1.0',\n      kb_version: j.kb_version || j.version || 'v1.0',\n      module_scope: j.module_scope || ['CROSS'],\n      source_document_id: j.source_drive_file_id,\n      force_reingestion: j.force_reingestion || false,\n      send_binary_to_llm: false,\n      index_evidence_in_rag: false\n    }\n  };\n});"
+      },
+      "id": "766ae81c-f5a5-4885-80b2-7b70e7ff7040",
+      "name": "Build WF01 Payload From KB File",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1232,
+        496
+      ],
+      "alwaysOutputData": true,
+      "notes": "Construye el contrato exacto requerido por WF01 por cada PDF encontrado."
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "pv31yFeX17QJgluf",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/pv31yFeX17QJgluf",
+          "cachedResultName": "WF01 RAG Ingestion Publication"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "correlation_id": "={{ $json.correlation_id }}",
+            "source_drive_file_id": "={{ $json.source_drive_file_id }}",
+            "source_file_name": "={{ $json.source_file_name }}",
+            "source_mime_type": "={{ $json.source_mime_type }}",
+            "source_type": "={{ $json.source_type }}",
+            "semantic_review_status": "={{ $json.semantic_review_status }}",
+            "approved_for_ingestion": "={{ $json.approved_for_ingestion }}",
+            "version": "={{ $json.version }}",
+            "kb_version": "={{ $json.kb_version }}",
+            "module_scope": "={{ $json.module_scope }}",
+            "source_document_id": "={{ $json.source_document_id }}",
+            "force_reingestion": "={{ $json.force_reingestion }}",
+            "send_binary_to_llm": "={{ false }}",
+            "index_evidence_in_rag": "={{ false }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "mode": "each",
+        "options": {}
+      },
+      "id": "1099d7e6-1619-4c78-b9eb-d5d3325387c9",
+      "name": "Execute WF01 RAG Ingestion Publication",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1504,
+        496
+      ],
+      "notes": "Después de importar, abre este nodo y selecciona manualmente tu WF01 real. Debe esperar la finalización del subworkflow."
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ {\n  ok: true,\n  status: $json.status || $json.wf01_status || 'wf01_execution_finished',\n  source_file_name: $json.source_file_name || $json.file_name || '',\n  source_drive_file_id: $json.source_drive_file_id || $json.drive_file_id || '',\n  publication_id: $json.publication_id || $json.wf01_publication_id || '',\n  manifest_file_id: $json.manifest_file_id || $json.wf01_manifest_file_id || '',\n  message: 'WF11 finalizó la llamada a WF01 para este archivo KB.',\n  send_binary_to_llm: false,\n  index_evidence_in_rag: false\n} }}",
+        "options": {}
+      },
+      "id": "1ff38d7f-1418-4a93-95cc-00a9d3f8176d",
+      "name": "Return WF11 Load Summary",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [
+        1776,
+        496
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Set KB Folder Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set KB Folder Config": {
+      "main": [
+        [
+          {
+            "node": "Search KB PDFs In Folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search KB PDFs In Folder": {
+      "main": [
+        [
+          {
+            "node": "Validate KB Folder Search Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate KB Folder Search Results": {
+      "main": [
+        [
+          {
+            "node": "KB PDF Files Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "KB PDF Files Found?": {
+      "main": [
+        [
+          {
+            "node": "Build WF01 Payload From KB File",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return No KB Files Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build WF01 Payload From KB File": {
+      "main": [
+        [
+          {
+            "node": "Execute WF01 RAG Ingestion Publication",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute WF01 RAG Ingestion Publication": {
+      "main": [
+        [
+          {
+            "node": "Return WF11 Load Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "58681dab-0a91-4983-a561-f5598e77768d",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "b692ccab08a10f53bd270e05e8212c4097c8c57097cdaa07956e48d62f7fa2b4"
+  },
+  "nodeGroups": [],
+  "id": "HXJYi2OKssB4gp3k",
+  "tags": []
+}
