@@ -1,0 +1,2 @@
+telegram_user_id,telegram_username,role,module_scope
+ demo-user,demo_user,requester,"FI,MM,SD"

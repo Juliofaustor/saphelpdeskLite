@@ -1,0 +1,239 @@
+{
+  "name": "WF12 Health Check Light",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "35bcf960-9ad9-425e-9d3c-c8abfede5f1e",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "f076499d-3494-423c-aa57-48ffa45f94c2",
+      "name": "Schedule Trigger Hourly",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Light demo logic only. No SAP connection, no production SLA rules, no sensitive prompts.\nreturn items.map(item => ({ json: { ...item.json, demo: true, status: item.json.status || 'ok' } }));"
+      },
+      "id": "7e81a71f-eb7c-438d-968f-e062fc90b07f",
+      "name": "Prepare Correlation Id",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": "__GOOGLE_SHEET_ID__",
+        "sheetName": "Tickets",
+        "operation": "appendOrUpdate",
+        "columns": {
+          "mappingMode": "autoMapInputData"
+        }
+      },
+      "id": "bf5ff37e-0d08-48c0-8323-4a61caffd0de",
+      "name": "Check Google Sheets Access",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "queryString": "'__GOOGLE_DRIVE_KB_FOLDER_ID__' in parents"
+      },
+      "id": "37b766d1-c358-4cd9-952a-f3487925942b",
+      "name": "Check Google Drive Access",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 1,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "Use the Light public prompt. Return safe JSON without sensitive data."
+      },
+      "id": "154e3848-5dd3-4c56-81af-451e785f13e2",
+      "name": "Check OpenAI Minimal Prompt",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Light demo logic only. No SAP connection, no production SLA rules, no sensitive prompts.\nreturn items.map(item => ({ json: { ...item.json, demo: true, status: item.json.status || 'ok' } }));"
+      },
+      "id": "f6f4301c-c746-427d-812f-7f9096d0edc7",
+      "name": "Build Health Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": "__GOOGLE_SHEET_ID__",
+        "sheetName": "Tickets",
+        "operation": "appendOrUpdate",
+        "columns": {
+          "mappingMode": "autoMapInputData"
+        }
+      },
+      "id": "5b428045-811c-4127-a499-e983b1888055",
+      "name": "Append Health_Check_Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "__ADMIN_TELEGRAM_CHAT_ID__",
+        "text": "SAP HelpDesk IA Light notification"
+      },
+      "id": "ece1c28e-de58-4d78-8490-cc769835bbdb",
+      "name": "Notify Admin If Degraded",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Schedule Trigger Hourly",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger Hourly": {
+      "main": [
+        [
+          {
+            "node": "Prepare Correlation Id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Correlation Id": {
+      "main": [
+        [
+          {
+            "node": "Check Google Sheets Access",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Google Sheets Access": {
+      "main": [
+        [
+          {
+            "node": "Check Google Drive Access",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Google Drive Access": {
+      "main": [
+        [
+          {
+            "node": "Check OpenAI Minimal Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check OpenAI Minimal Prompt": {
+      "main": [
+        [
+          {
+            "node": "Build Health Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Health Summary": {
+      "main": [
+        [
+          {
+            "node": "Append Health_Check_Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Health_Check_Log": {
+      "main": [
+        [
+          {
+            "node": "Notify Admin If Degraded",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {},
+  "versionId": "__PUBLIC_DEMO_VERSION__",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "description": "MVP SAP HelpDesk IA Light — Community Demo. Sanitized public workflow with placeholders only."
+  },
+  "tags": [
+    {
+      "name": "sap-helpdesk-ia-light"
+    }
+  ]
+}

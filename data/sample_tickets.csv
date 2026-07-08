@@ -1,0 +1,2 @@
+ticket_id,created_at,updated_at,telegram_user_id,telegram_username,module,impact,priority,status,description,classification,recommended_support_level,ai_summary,last_sla_alert,sla_progress_percent,resolution_due_at
+TCK-DEMO-001,2026-01-01T10:00:00Z,2026-01-01T10:00:00Z,demo-user,demo_user,FI,medio,P3,open,Error demo al contabilizar factura,accounting_posting,L1,Validar sociedad periodo y mensajes FI,,20,2026-01-03T10:00:00Z

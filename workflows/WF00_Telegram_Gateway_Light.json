@@ -1,0 +1,220 @@
+{
+  "name": "WF00 Telegram Gateway Light",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "6c91d804-2dbc-4665-82d8-16b75af94fc8",
+      "name": "Telegram Trigger - Demo Gateway",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const msg=$json.message||{}; return [{json:{chat_id:msg.chat?.id||'__ADMIN_TELEGRAM_CHAT_ID__', user_id:msg.from?.id||'demo-user', username:msg.from?.username||'demo_user', text:msg.text||'', has_file:!!(msg.document||msg.photo), file:msg.document||null, route:(msg.text||'').startsWith('/rag')?'rag':((msg.document||msg.photo)?'evidence':'incident')}}];"
+      },
+      "id": "a07f6be1-061e-4d3c-a479-524a7a6dd7e5",
+      "name": "Normalize Telegram Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "rules": [
+            {
+              "operation": "equal",
+              "value2": "incident"
+            },
+            {
+              "operation": "equal",
+              "value2": "evidence"
+            },
+            {
+              "operation": "equal",
+              "value2": "rag"
+            }
+          ]
+        },
+        "value1": "={{$json.route}}"
+      },
+      "id": "00f460b1-985c-42f4-bc0f-4f308d27685e",
+      "name": "Route Menu / Incident / Evidence / RAG",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 1,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": "__WF02_WORKFLOW_ID__",
+        "options": {}
+      },
+      "id": "ab4c4844-c721-4204-bd7d-49e1c012dd8b",
+      "name": "Call WF02 Incident Orchestrator",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [
+        720,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": "__WF03_WORKFLOW_ID__",
+        "options": {}
+      },
+      "id": "7da0447e-c3a8-435e-908d-ae6bd98ed327",
+      "name": "Call WF03 Evidence Storage",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": "__WF04_WORKFLOW_ID__",
+        "options": {}
+      },
+      "id": "cf121b34-1cb7-4369-9dcb-5c970f491369",
+      "name": "Call WF04 RAG Retrieve",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [
+        720,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "={{$json.chat_id || $json.telegram_chat_id}}",
+        "text": "={{$json.reply || $json.answer || 'Menú SAP HelpDesk IA Light: /incident, /rag <pregunta>, adjunta evidencia privada.'}}",
+        "additionalFields": {}
+      },
+      "id": "394b4395-5066-42c8-829a-022f03403453",
+      "name": "Send Telegram Reply",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        980,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Telegram Trigger - Demo Gateway": {
+      "main": [
+        [
+          {
+            "node": "Normalize Telegram Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Telegram Message": {
+      "main": [
+        [
+          {
+            "node": "Route Menu / Incident / Evidence / RAG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Menu / Incident / Evidence / RAG": {
+      "main": [
+        [
+          {
+            "node": "Call WF02 Incident Orchestrator",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call WF03 Evidence Storage",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call WF04 RAG Retrieve",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call WF02 Incident Orchestrator": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call WF03 Evidence Storage": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call WF04 RAG Retrieve": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {},
+  "versionId": "__PUBLIC_DEMO_VERSION__",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "description": "MVP SAP HelpDesk IA Light — Community Demo. Sanitized public workflow with placeholders only."
+  },
+  "tags": [
+    {
+      "name": "sap-helpdesk-ia-light"
+    }
+  ]
+}

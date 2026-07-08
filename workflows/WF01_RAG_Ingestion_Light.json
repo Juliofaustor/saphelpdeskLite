@@ -1,0 +1,216 @@
+{
+  "name": "WF01 RAG Ingestion Light",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "a186eeb7-a855-4110-8993-4c6218833aa9",
+      "name": "Execute Sub-workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Light demo logic only. No SAP connection, no production SLA rules, no sensitive prompts.\nreturn items.map(item => ({ json: { ...item.json, demo: true, status: item.json.status || 'ok' } }));"
+      },
+      "id": "42a2199b-1831-432f-b29d-95c0fefadeff",
+      "name": "Validate Public KB Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "queryString": "'__GOOGLE_DRIVE_KB_FOLDER_ID__' in parents"
+      },
+      "id": "4d59fd07-94f2-428c-ab10-d1a836385087",
+      "name": "Download KB File From Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Light demo logic only. No SAP connection, no production SLA rules, no sensitive prompts.\nreturn items.map(item => ({ json: { ...item.json, demo: true, status: item.json.status || 'ok' } }));"
+      },
+      "id": "19bc6c58-e888-44be-944e-77629c84beb2",
+      "name": "Extract Demo Text Sections",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "8a0653e7-dfd1-405f-90cc-da35814f1964",
+      "name": "Create OpenAI Embeddings",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
+      "typeVersion": 1,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "retrieve-as-tool",
+        "tableName": "sap_helpdesk_light_documents"
+      },
+      "id": "06b90589-2585-4dd7-a783-117cc61636f8",
+      "name": "Upsert Supabase Vector Store",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreSupabase",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": "__GOOGLE_SHEET_ID__",
+        "sheetName": "Tickets",
+        "operation": "appendOrUpdate",
+        "columns": {
+          "mappingMode": "autoMapInputData"
+        }
+      },
+      "id": "ae38ba34-8e65-4875-b955-35922640e271",
+      "name": "Append Knowledge_Load_Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "name": "reply",
+              "value": "Operación Light completada con datos ficticios.",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "c566346b-7754-48b7-9629-1896a5eea76c",
+      "name": "Return Ingestion Summary",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Execute Sub-workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Validate Public KB Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Public KB Payload": {
+      "main": [
+        [
+          {
+            "node": "Download KB File From Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download KB File From Drive": {
+      "main": [
+        [
+          {
+            "node": "Extract Demo Text Sections",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Demo Text Sections": {
+      "main": [
+        [
+          {
+            "node": "Create OpenAI Embeddings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create OpenAI Embeddings": {
+      "main": [
+        [
+          {
+            "node": "Upsert Supabase Vector Store",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert Supabase Vector Store": {
+      "main": [
+        [
+          {
+            "node": "Append Knowledge_Load_Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Knowledge_Load_Log": {
+      "main": [
+        [
+          {
+            "node": "Return Ingestion Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {},
+  "versionId": "__PUBLIC_DEMO_VERSION__",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "description": "MVP SAP HelpDesk IA Light — Community Demo. Sanitized public workflow with placeholders only."
+  },
+  "tags": [
+    {
+      "name": "sap-helpdesk-ia-light"
+    }
+  ]
+}

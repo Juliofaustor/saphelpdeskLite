@@ -1,0 +1,3 @@
+kb_id,module,title,problem_keywords,recommended_steps,support_level
+KB-DEMO-001,FI,Factura no contabiliza,"factura,contabilizar,periodo",Validar periodo abierto y datos maestros de proveedor,L1
+KB-DEMO-002,MM,Pedido bloqueado,"pedido,bloqueo,liberación",Revisar estrategia de liberación y autorizaciones,L1
